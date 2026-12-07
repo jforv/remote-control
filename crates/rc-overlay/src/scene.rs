@@ -171,6 +171,6 @@ mod tests {
         scene.undo_stroke();
         assert_eq!(scene.snapshot().committed_strokes.len(), 0);
         scene.clear_strokes();
-        assert!(scene.snapshot().active_stroke.is_empty());
+        assert_eq!(scene.snapshot().active_stroke, Vec::new());
     }
 }
