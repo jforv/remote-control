@@ -1,0 +1,26 @@
+[package]
+name = "slidedeck-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "slidedeck_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+rc-crypto = { path = "../../../crates/rc-crypto" }
+rc-network = { path = "../../../crates/rc-network" }
+rc-overlay = { path = "../../../crates/rc-overlay" }
+rc-presentation = { path = "../../../crates/rc-presentation" }
+rc-protocol = { path = "../../../crates/rc-protocol" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { workspace = true, features = ["macos-private-api"] }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

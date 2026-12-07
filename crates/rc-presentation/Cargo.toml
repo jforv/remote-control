@@ -1,0 +1,15 @@
+[package]
+name = "rc-presentation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bitflags = { workspace = true }
+blake3 = { workspace = true }
+rc-protocol = { path = "../rc-protocol" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

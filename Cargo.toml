@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rc-protocol",
+    "crates/rc-crypto",
+    "crates/rc-algorithms",
+    "crates/rc-presentation",
+    "crates/rc-network",
+    "crates/rc-overlay",
+    "apps/desktop/src-tauri",
+    "apps/mobile/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["SlideDeck Remote Engineering Team"]
+repository = "https://github.com/slidedeck-remote/remote-control"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+bitflags = { version = "2", features = ["serde"] }
+postcard = { version = "1", features = ["alloc"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+chacha20poly1305 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+hkdf = "0.12"
+sha2 = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
+blake3 = "1"
+tracing = "0.1"
+tauri = { version = ">=2.5.0, <2.6.0", features = [] }
+tauri-build = { version = ">=2.2.0, <2.3.0", features = [] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+module_name_repetitions = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

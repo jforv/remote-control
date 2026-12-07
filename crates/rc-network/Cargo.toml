@@ -1,0 +1,20 @@
+[package]
+name = "rc-network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rc-algorithms = { path = "../rc-algorithms" }
+rc-crypto = { path = "../rc-crypto" }
+rc-protocol = { path = "../rc-protocol" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+rand_core = { workspace = true }
+x25519-dalek = { workspace = true }
+
+[lints]
+workspace = true

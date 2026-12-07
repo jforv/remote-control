@@ -1,0 +1,22 @@
+pub mod commands;
+pub mod state;
+
+use state::MobileControllerState;
+use std::sync::Mutex;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(Mutex::new(MobileControllerState::default()))
+        .invoke_handler(tauri::generate_handler![
+            commands::get_controller_status,
+            commands::set_interaction_mode,
+            commands::set_volume_nav_enabled,
+            commands::select_radial_tool,
+            commands::classify_radial_fab,
+            commands::dispatch_gesture_trigger,
+            commands::dispatch_volume_event,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running SlideDeck Mobile Controller");
+}
