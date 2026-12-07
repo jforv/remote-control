@@ -2,7 +2,7 @@ use crate::{ControlCommand, HostEvent, ProtocolError};
 use serde::{Deserialize, Serialize};
 
 /// 2-byte magic header (`SD` = `SlideDeck`).
-pub const PROTOCOL_MAGIC: [u8; 2] = [b'S', b'D'];
+pub const PROTOCOL_MAGIC: [u8; 2] = *b"SD";
 /// Current wire protocol version.
 pub const PROTOCOL_VERSION: u8 = 1;
 /// Maximum allowed control frame size (64 KiB) to prevent memory exhaustion.
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn rejects_wrong_magic_and_version() {
-        let bad_magic = [b'X', b'X', PROTOCOL_VERSION, 0x00];
+        let bad_magic = [0x58, 0x58, PROTOCOL_VERSION, 0x00];
         assert_eq!(
             decode_control_envelope(&bad_magic),
             Err(ProtocolError::InvalidMagic)

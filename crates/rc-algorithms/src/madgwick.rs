@@ -33,6 +33,7 @@ impl MadgwickAhrs {
 
     /// Updates orientation from `gyro` (`rad/s`) and `accel` (`m/s^2` or `g`),
     /// returning incremental `(delta_yaw, delta_pitch)` radians for air-mouse cursor motion.
+    #[allow(clippy::manual_midpoint)]
     pub fn update_imu(&mut self, gyro: [f32; 3], accel: [f32; 3], dt: f32) -> (f32, f32) {
         if dt <= 0.0 {
             return (0.0, 0.0);
