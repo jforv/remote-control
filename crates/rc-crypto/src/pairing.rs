@@ -1,5 +1,6 @@
 use crate::CryptoError;
-use rand_core::{OsRng, RngCore};
+use getrandom::SysRng;
+use rand_core::{Rng, UnwrapErr};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -39,11 +40,12 @@ impl PairingSession {
     ) -> Self {
         let host_name = host_name.into();
         let host_addr = host_addr.into();
-        let secret = EphemeralSecret::random_from_rng(OsRng);
+        let mut rng = UnwrapErr(SysRng);
+        let secret = EphemeralSecret::random_from_rng(&mut rng);
         let public_key = PublicKey::from(&secret);
         let pub_bytes = public_key.to_bytes();
 
-        let pin_num = OsRng.next_u32() % 1_000_000;
+        let pin_num = rng.next_u32() % 1_000_000;
         let pin_code = format!("{pin_num:06}");
 
         let mut hasher = Sha256::new();
@@ -110,7 +112,8 @@ mod tests {
         assert_eq!(host.bundle().pin_code.len(), 6);
         assert!(host.bundle().qr_uri.starts_with("slidedeck://pair?"));
 
-        let mobile_secret = EphemeralSecret::random_from_rng(OsRng);
+        let mut rng = UnwrapErr(SysRng);
+        let mobile_secret = EphemeralSecret::random_from_rng(&mut rng);
         let mobile_pub = PublicKey::from(&mobile_secret);
 
         let host_pub = host.public_key();

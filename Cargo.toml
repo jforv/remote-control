@@ -29,7 +29,8 @@ chacha20poly1305 = "0.11"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 hkdf = "0.13"
 sha2 = "0.11"
-rand_core = { version = "0.6", features = ["getrandom"] }
+rand_core = "0.10"
+getrandom = { version = "0.4", features = ["sys_rng"] }
 blake3 = "1"
 tracing = "0.1"
 tauri = { version = ">=2.5.0, <2.6.0", features = [] }

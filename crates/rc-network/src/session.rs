@@ -160,7 +160,8 @@ mod tests {
     async fn end_to_end_encrypted_pairing_and_duplex_loopback() {
         let pairing = PairingSession::create("MacBook", "127.0.0.1", 47890, 100, 120);
         let host_pub = pairing.public_key();
-        let mobile_secret = EphemeralSecret::random_from_rng(rand_core::OsRng);
+        let mut rng = rand_core::UnwrapErr(getrandom::SysRng);
+        let mobile_secret = EphemeralSecret::random_from_rng(&mut rng);
         let mobile_pub = PublicKey::from(&mobile_secret);
 
         let host_shared = pairing
