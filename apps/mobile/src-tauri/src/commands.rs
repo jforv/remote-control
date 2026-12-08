@@ -196,21 +196,17 @@ pub fn get_discovered_hosts(
     state: State<'_, Mutex<MobileControllerState>>,
 ) -> Result<Vec<DiscoveredHostDto>, MobileAppError> {
     let guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
-    let hosts = guard
-        .mdns_browser
-        .as_ref()
-        .map(|b| {
-            b.snapshot()
-                .into_iter()
-                .map(|h| DiscoveredHostDto {
-                    host_name: h.host_name,
-                    addr: h.addr,
-                    port: h.port,
-                    pubkey_fingerprint: h.pubkey_fingerprint,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let hosts = guard.mdns_browser.as_ref().map_or_else(Vec::new, |b| {
+        b.snapshot()
+            .into_iter()
+            .map(|h| DiscoveredHostDto {
+                host_name: h.host_name,
+                addr: h.addr,
+                port: h.port,
+                pubkey_fingerprint: h.pubkey_fingerprint,
+            })
+            .collect()
+    });
     Ok(hosts)
 }
 

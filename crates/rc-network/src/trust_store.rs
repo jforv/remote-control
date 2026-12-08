@@ -78,8 +78,7 @@ impl TrustedDeviceStore for InMemoryTrustStore {
     fn list_devices(&self) -> Vec<TrustedDevice> {
         self.devices
             .read()
-            .map(|g| g.values().cloned().collect())
-            .unwrap_or_default()
+            .map_or_else(|_| Vec::new(), |g| g.values().cloned().collect())
     }
 }
 

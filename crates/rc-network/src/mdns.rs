@@ -147,8 +147,7 @@ impl DiscoveryBrowser for MdnsBrowser {
     fn snapshot(&self) -> Vec<DiscoveredHost> {
         self.hosts
             .read()
-            .map(|g| g.values().cloned().collect())
-            .unwrap_or_default()
+            .map_or_else(|_| Vec::new(), |g| g.values().cloned().collect())
     }
 }
 
