@@ -12,13 +12,13 @@
 ---
 
 ## Epic 2: LAN Discovery & E2EE Pairing Transport
-- [ ] **Task 2.1:** Implement `MdnsAdvertiser` & `MdnsBrowser` (`mdns-sd` crate) behind `rc-network::ports::DiscoveryAdvertiser/Browser`.
+- [x] **Task 2.1:** Implement `MdnsAdvertiser` & `MdnsBrowser` (`mdns-sd` crate) behind `rc-network::ports::DiscoveryAdvertiser/Browser`.
   - *AC:* Desktop advertises `_slidedeck._udp.local`; Mobile discovers host IP/port/pubkey fingerprint within 2 s on local subnet.
-- [ ] **Task 2.2:** Implement QR Code generator (Desktop Host UI) & camera QR scanner (Mobile UI) parsing `slidedeck://pair?...` URIs.
+- [x] **Task 2.2:** Implement QR Code generator (Desktop Host UI) & camera QR scanner (Mobile UI) parsing `slidedeck://pair?...` URIs.
   - *AC:* Scanning QR populates `PairingSession` and triggers handshake without mDNS dependency.
-- [ ] **Task 2.3:** Implement QUIC (`quinn`) + RFC 9221 datagram transport adapters (with TCP+UDP fallback) wired to `SessionStateMachine`.
+- [x] **Task 2.3:** Implement QUIC (`quinn`) + RFC 9221 datagram transport adapters (with TCP+UDP fallback) wired to `SessionStateMachine`.
   - *AC:* Encrypted control frames & 120 Hz datagrams pass end-to-end over localhost & LAN.
-- [ ] **Task 2.4:** Persist trusted paired device public keys in OS keychain/keystore with 1-click revoke in Host tray.
+- [x] **Task 2.4:** Persist trusted paired device public keys in OS keychain/keystore with 1-click revoke in Host tray.
   - *AC:* Revoked device IDs are immediately rejected by `SessionStateMachine`.
 
 ## Epic 3: Universal Slide Control & Hardware Volume Buttons

@@ -1,7 +1,10 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use crate::state::HostRuntimeState;
+use qrcode::render::svg;
+use qrcode::QrCode;
 use rc_crypto::{PairingSession, DEFAULT_PAIRING_TTL_SECS};
+use rc_network::{TrustedDevice, TrustedDeviceStore};
 use rc_presentation::CommandDispatcher;
 use rc_protocol::{BlankMode, ControlCommand, OverlayMode, PointerDatagram, PointerMode};
 use serde::Serialize;
@@ -18,6 +21,8 @@ pub enum AppError {
     Presentation(#[from] rc_presentation::PresentationError),
     #[error("network error: {0}")]
     Network(#[from] rc_network::NetworkError),
+    #[error("QR code generation error: {0}")]
+    QrCode(String),
     #[error("unknown command: {0}")]
     UnknownCommand(String),
 }
@@ -50,6 +55,7 @@ pub struct HostStatusDto {
     pub active_adapter: String,
     pub slide_state: SlideStateDto,
     pub audit_trail: Vec<String>,
+    pub trusted_devices: Vec<TrustedDevice>,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,6 +68,7 @@ pub struct PairingBundleDto {
     pub pubkey_fingerprint: String,
     pub expires_at_unix: u64,
     pub qr_uri: String,
+    pub qr_svg: String,
 }
 
 fn build_status(guard: &HostRuntimeState) -> HostStatusDto {
@@ -84,6 +91,7 @@ fn build_status(guard: &HostRuntimeState) -> HostStatusDto {
             overlay_mode: slide.overlay_mode,
         },
         audit_trail: guard.audit_trail.clone(),
+        trusted_devices: guard.trust_store.list_devices(),
     }
 }
 
@@ -112,6 +120,14 @@ pub fn create_pairing_session(
         DEFAULT_PAIRING_TTL_SECS,
     );
     let b = session.bundle().clone();
+    let code = QrCode::new(b.qr_uri.as_bytes()).map_err(|e| AppError::QrCode(e.to_string()))?;
+    let qr_svg = code
+        .render::<svg::Color<'_>>()
+        .min_dimensions(180, 180)
+        .dark_color(svg::Color("#09090b"))
+        .light_color(svg::Color("#ffffff"))
+        .build();
+
     guard.session.begin_pairing()?;
     guard.active_pairing = Some(session);
     guard
@@ -126,6 +142,7 @@ pub fn create_pairing_session(
         pubkey_fingerprint: b.pubkey_fingerprint,
         expires_at_unix: b.expires_at_unix,
         qr_uri: b.qr_uri,
+        qr_svg,
     })
 }
 
@@ -187,10 +204,29 @@ pub fn revoke_active_session(
     state: State<'_, Mutex<HostRuntimeState>>,
 ) -> Result<HostStatusDto, AppError> {
     let mut guard = state.lock().map_err(|_| AppError::LockPoisoned)?;
+    if let Some(dev_id) = guard.session.device_id().map(ToString::to_string) {
+        let _ = guard.trust_store.revoke_device(&dev_id);
+    }
     guard.session.revoke();
     guard.active_pairing = None;
     guard
         .audit_trail
         .push("Session revoked via Kill-Switch".to_string());
+    Ok(build_status(&guard))
+}
+
+#[tauri::command]
+pub fn revoke_device(
+    device_id: String,
+    state: State<'_, Mutex<HostRuntimeState>>,
+) -> Result<HostStatusDto, AppError> {
+    let mut guard = state.lock().map_err(|_| AppError::LockPoisoned)?;
+    guard.trust_store.revoke_device(&device_id)?;
+    if guard.session.device_id() == Some(device_id.as_str()) {
+        guard.session.revoke();
+    }
+    guard
+        .audit_trail
+        .push(format!("Revoked device {device_id}"));
     Ok(build_status(&guard))
 }

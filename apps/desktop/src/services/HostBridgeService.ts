@@ -9,6 +9,7 @@ export interface IHostBridge {
   createPairingSession(): Promise<PairingBundleDto>;
   executeCommand(command: ControlCommandName): Promise<HostStatusDto>;
   revokeActiveSession(): Promise<HostStatusDto>;
+  revokeDevice(deviceId: string): Promise<HostStatusDto>;
 }
 
 export class TauriHostBridge implements IHostBridge {
@@ -31,5 +32,9 @@ export class TauriHostBridge implements IHostBridge {
 
   async revokeActiveSession(): Promise<HostStatusDto> {
     return this.invoke<HostStatusDto>("revoke_active_session");
+  }
+
+  async revokeDevice(deviceId: string): Promise<HostStatusDto> {
+    return this.invoke<HostStatusDto>("revoke_device", { deviceId });
   }
 }

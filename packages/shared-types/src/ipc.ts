@@ -8,6 +8,30 @@ export interface PairingBundleDto {
   pubkeyFingerprint: string;
   expiresAtUnix: number;
   qrUri: string;
+  qrSvg: string;
+}
+
+export interface TrustedDeviceDto {
+  deviceId: string;
+  deviceName: string;
+  pubkeyFingerprint: string;
+  pairedAtUnix: number;
+  revoked: boolean;
+}
+
+export interface DiscoveredHostDto {
+  hostName: string;
+  addr: string;
+  port: number;
+  pubkeyFingerprint: string;
+}
+
+export interface ParsedPairingUriDto {
+  addr: string;
+  port: number;
+  pubkeyFingerprint: string;
+  pinCode: string;
+  expiresAtUnix: number;
 }
 
 export interface HostStatusDto {
@@ -16,6 +40,7 @@ export interface HostStatusDto {
   activeAdapter: string;
   slideState: SlideStateDto;
   auditTrail: string[];
+  trustedDevices: TrustedDeviceDto[];
 }
 
 export interface ControllerStatusDto {

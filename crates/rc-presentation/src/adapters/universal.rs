@@ -24,7 +24,9 @@ pub struct UniversalHidAdapter {
 
 impl UniversalHidAdapter {
     pub fn recorded_intents(&self) -> Vec<HidKeyIntent> {
-        self.dispatched_intents.lock().map_or_default(|g| g.clone())
+        self.dispatched_intents
+            .lock()
+            .map_or_else(|_| Vec::new(), |g| g.clone())
     }
 
     fn emit(&self, intent: HidKeyIntent) -> Result<(), PresentationError> {

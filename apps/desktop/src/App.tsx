@@ -76,14 +76,67 @@ export const App: React.FC = () => {
           </StageButton>
         </div>
         {pairing ? (
-          <div style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: "var(--text-muted)" }}>
-            <div>PIN: <strong style={{ color: "var(--text-primary)", fontSize: "18px" }}>{pairing.pinCode}</strong></div>
-            <div>FP: {pairing.pubkeyFingerprint}</div>
-            <div style={{ wordBreak: "break-all" }}>URI: {pairing.qrUri}</div>
+          <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
+            <div
+              aria-label="Pairing QR Code"
+              style={{
+                background: "#ffffff",
+                padding: "8px",
+                borderRadius: "8px",
+                width: "180px",
+                height: "180px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              dangerouslySetInnerHTML={{ __html: pairing.qrSvg }}
+            />
+            <div style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: "var(--text-muted)", flex: 1, minWidth: "220px" }}>
+              <div>PIN: <strong style={{ color: "var(--text-primary)", fontSize: "20px" }}>{pairing.pinCode}</strong></div>
+              <div>FP: {pairing.pubkeyFingerprint}</div>
+              <div style={{ wordBreak: "break-all", marginTop: "6px" }}>URI: {pairing.qrUri}</div>
+            </div>
           </div>
         ) : (
           <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "13px" }}>
             Click "Generate Pairing Token" to start a 120-second X25519 pairing session.
+          </p>
+        )}
+      </section>
+
+      <section style={{ padding: "16px", borderRadius: "12px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)" }}>
+        <strong style={{ display: "block", marginBottom: "8px" }}>Trusted Devices</strong>
+        {status && status.trustedDevices.length > 0 ? (
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "8px" }}>
+            {status.trustedDevices.map((dev) => (
+              <li
+                key={dev.deviceId}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "8px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: "14px" }}>{dev.deviceName}</div>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
+                    {dev.deviceId} · {dev.revoked ? "REVOKED" : "TRUSTED"}
+                  </div>
+                </div>
+                {!dev.revoked && (
+                  <StageButton variant="danger" onClick={() => bridge.revokeDevice(dev.deviceId).then(setStatus)}>
+                    Revoke
+                  </StageButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "13px" }}>
+            No devices paired yet.
           </p>
         )}
       </section>

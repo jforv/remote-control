@@ -12,6 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { workspace = true }
 
 [dependencies]
+qrcode = { workspace = true }
 rc-crypto = { path = "../../../crates/rc-crypto" }
 rc-network = { path = "../../../crates/rc-network" }
 rc-overlay = { path = "../../../crates/rc-overlay" }

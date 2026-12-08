@@ -1,5 +1,5 @@
 use rc_crypto::PairingSession;
-use rc_network::SessionStateMachine;
+use rc_network::{InMemoryTrustStore, SessionStateMachine};
 use rc_overlay::OverlayScene;
 use rc_presentation::{AdapterRegistry, MockPresentationAdapter, OverlayPort, UniversalHidAdapter};
 use rc_protocol::{OverlayMode, SlideState};
@@ -42,6 +42,7 @@ pub struct HostRuntimeState {
     pub overlay_scene: Arc<Mutex<OverlayScene>>,
     pub overlay_port: SharedOverlayPort,
     pub active_pairing: Option<PairingSession>,
+    pub trust_store: InMemoryTrustStore,
     pub audit_trail: Vec<String>,
 }
 
@@ -64,6 +65,7 @@ impl Default for HostRuntimeState {
             overlay_scene,
             overlay_port,
             active_pairing: None,
+            trust_store: InMemoryTrustStore::new(),
             audit_trail: Vec::new(),
         }
     }

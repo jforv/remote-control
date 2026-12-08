@@ -32,6 +32,9 @@ sha2 = "0.11"
 rand_core = "0.10"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 blake3 = "1"
+mdns-sd = "0.13"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+subtle = "2"
 tracing = "0.1"
 tauri = { version = ">=2.5.0, <2.6.0", features = [] }
 tauri-build = { version = ">=2.2.0, <2.3.0", features = [] }
