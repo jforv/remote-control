@@ -67,10 +67,10 @@ impl ChaCha20Poly1305Cipher {
 impl PacketCipher for ChaCha20Poly1305Cipher {
     fn seal(&self, seq: u64, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let nonce_bytes = Self::build_nonce(self.tx_domain, seq);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         self.tx
             .encrypt(
-                nonce,
+                &nonce,
                 Payload {
                     msg: plaintext,
                     aad,
@@ -81,10 +81,10 @@ impl PacketCipher for ChaCha20Poly1305Cipher {
 
     fn open(&self, seq: u64, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let nonce_bytes = Self::build_nonce(self.rx_domain, seq);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         self.rx
             .decrypt(
-                nonce,
+                &nonce,
                 Payload {
                     msg: ciphertext,
                     aad,
