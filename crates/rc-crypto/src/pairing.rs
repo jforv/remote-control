@@ -4,12 +4,13 @@ use rand_core::{Rng, UnwrapErr};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
+use subtle::ConstantTimeEq;
 use x25519_dalek::{EphemeralSecret, PublicKey};
 
-/// Default TTL (in seconds) for a QR/PIN pairing bootstrap token.
+/// Default `TTL` (in seconds) for a `QR`/`PIN` pairing bootstrap token.
 pub const DEFAULT_PAIRING_TTL_SECS: u64 = 120;
 
-/// Public pairing metadata encoded into the Host QR code (`slidedeck://pair?...`).
+/// Public pairing metadata encoded into the Host `QR` code (`slidedeck://pair?...`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairingBundle {
     pub host_name: String,
@@ -22,7 +23,75 @@ pub struct PairingBundle {
     pub qr_uri: String,
 }
 
-/// Active ephemeral X25519 pairing session on the Host.
+/// Validated parameters parsed from a `slidedeck://pair?...` `QR` URI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairingUriParams {
+    pub addr: String,
+    pub port: u16,
+    pub pubkey_fingerprint: String,
+    pub pin_code: String,
+    pub expires_at_unix: u64,
+}
+
+/// Parses and validates a `slidedeck://pair?addr=<host>:<port>&fp=<16hex>&pin=<6digits>&exp=<unix>` URI.
+pub fn parse_pairing_uri(uri: &str) -> Result<PairingUriParams, CryptoError> {
+    let query = uri
+        .strip_prefix("slidedeck://pair?")
+        .ok_or(CryptoError::InvalidPairingToken)?;
+
+    let mut addr_port: Option<&str> = None;
+    let mut fp: Option<&str> = None;
+    let mut pin: Option<&str> = None;
+    let mut exp: Option<&str> = None;
+
+    for pair in query.split('&') {
+        let (k, v) = pair
+            .split_once('=')
+            .ok_or(CryptoError::InvalidPairingToken)?;
+        match k {
+            "addr" => addr_port = Some(v),
+            "fp" => fp = Some(v),
+            "pin" => pin = Some(v),
+            "exp" => exp = Some(v),
+            _ => {}
+        }
+    }
+
+    let (host, port_str) = addr_port
+        .and_then(|ap| ap.rsplit_once(':'))
+        .ok_or(CryptoError::InvalidPairingToken)?;
+    if host.is_empty() {
+        return Err(CryptoError::InvalidPairingToken);
+    }
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| CryptoError::InvalidPairingToken)?;
+
+    let fp_str = fp.ok_or(CryptoError::InvalidPairingToken)?;
+    if fp_str.len() != 16 || !fp_str.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CryptoError::InvalidPairingToken);
+    }
+
+    let pin_str = pin.ok_or(CryptoError::InvalidPairingToken)?;
+    if pin_str.len() != 6 || !pin_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(CryptoError::InvalidPairingToken);
+    }
+
+    let expires_at_unix: u64 = exp
+        .ok_or(CryptoError::InvalidPairingToken)?
+        .parse()
+        .map_err(|_| CryptoError::InvalidPairingToken)?;
+
+    Ok(PairingUriParams {
+        addr: host.to_string(),
+        port,
+        pubkey_fingerprint: fp_str.to_string(),
+        pin_code: pin_str.to_string(),
+        expires_at_unix,
+    })
+}
+
+/// Active ephemeral `X25519` pairing session on the Host.
 pub struct PairingSession {
     secret: EphemeralSecret,
     public_key: PublicKey,
@@ -87,7 +156,14 @@ impl PairingSession {
         self.public_key
     }
 
-    /// Completes X25519 Diffie-Hellman with the peer's ephemeral public key if still within TTL.
+    /// Constant-time `PIN` verification.
+    pub fn verify_pin(&self, candidate: &str) -> bool {
+        let expected = self.bundle.pin_code.as_bytes();
+        let provided = candidate.as_bytes();
+        expected.len() == provided.len() && bool::from(expected.ct_eq(provided))
+    }
+
+    /// Completes `X25519` Diffie-Hellman with the peer's ephemeral public key if still within `TTL`.
     pub fn complete(
         self,
         peer_public_key: [u8; 32],
@@ -108,9 +184,19 @@ mod tests {
 
     #[test]
     fn pairing_session_derives_matching_shared_secret() {
-        let host = PairingSession::create("MacBook-Pro", "192.168.1.42", 47890, 1_000, 120);
+        let host = PairingSession::create("MacBook", "192.168.1.42", 47890, 1_000, 120);
         assert_eq!(host.bundle().pin_code.len(), 6);
         assert!(host.bundle().qr_uri.starts_with("slidedeck://pair?"));
+        assert!(host.verify_pin(&host.bundle().pin_code));
+        assert!(!host.verify_pin("000000"));
+        assert!(!host.verify_pin("123"));
+
+        let parsed = parse_pairing_uri(&host.bundle().qr_uri).expect("valid QR URI");
+        assert_eq!(parsed.addr, "192.168.1.42");
+        assert_eq!(parsed.port, 47890);
+        assert_eq!(parsed.pin_code, host.bundle().pin_code);
+        assert_eq!(parsed.pubkey_fingerprint, host.bundle().pubkey_fingerprint);
+        assert_eq!(parsed.expires_at_unix, 1_120);
 
         let mut rng = UnwrapErr(SysRng);
         let mobile_secret = EphemeralSecret::random_from_rng(&mut rng);
@@ -131,5 +217,23 @@ mod tests {
         let peer_pub = [7u8; 32];
         let err = host.complete(peer_pub, 1_121).expect_err("must expire");
         assert_eq!(err, CryptoError::PairingExpired);
+    }
+
+    #[test]
+    fn parse_pairing_uri_rejects_malformed_inputs() {
+        assert_eq!(
+            parse_pairing_uri("https://example.com"),
+            Err(CryptoError::InvalidPairingToken)
+        );
+        assert_eq!(
+            parse_pairing_uri("slidedeck://pair?addr=10.0.0.1:47890&fp=short&pin=123456&exp=100"),
+            Err(CryptoError::InvalidPairingToken)
+        );
+        assert_eq!(
+            parse_pairing_uri(
+                "slidedeck://pair?addr=10.0.0.1:47890&fp=0123456789abcdef&pin=abc123&exp=100"
+            ),
+            Err(CryptoError::InvalidPairingToken)
+        );
     }
 }

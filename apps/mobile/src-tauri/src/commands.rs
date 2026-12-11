@@ -2,6 +2,8 @@
 
 use crate::state::MobileControllerState;
 use rc_algorithms::{GestureTrigger, MappedAction, RadialTool, VolumeButtonEvent};
+use rc_crypto::parse_pairing_uri;
+use rc_network::DiscoveryBrowser;
 use rc_protocol::{ControlCommand, InteractionMode, OverlayMode};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -14,6 +16,8 @@ pub enum MobileAppError {
     LockPoisoned,
     #[error("unknown gesture trigger: {0}")]
     UnknownGesture(String),
+    #[error("invalid pairing URI: {0}")]
+    InvalidPairing(#[from] rc_crypto::CryptoError),
 }
 
 impl Serialize for MobileAppError {
@@ -154,6 +158,56 @@ pub fn dispatch_gesture_trigger(
     let mapped = guard.mapper.map_gesture(parsed);
     apply_mapped_action(&mut guard, &mapped);
     Ok(snapshot(&guard))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredHostDto {
+    pub host_name: String,
+    pub addr: String,
+    pub port: u16,
+    pub pubkey_fingerprint: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParsedPairingUriDto {
+    pub addr: String,
+    pub port: u16,
+    pub pubkey_fingerprint: String,
+    pub pin_code: String,
+    pub expires_at_unix: u64,
+}
+
+#[tauri::command]
+pub fn parse_qr_pairing_uri(uri: String) -> Result<ParsedPairingUriDto, MobileAppError> {
+    let parsed = parse_pairing_uri(&uri)?;
+    Ok(ParsedPairingUriDto {
+        addr: parsed.addr,
+        port: parsed.port,
+        pubkey_fingerprint: parsed.pubkey_fingerprint,
+        pin_code: parsed.pin_code,
+        expires_at_unix: parsed.expires_at_unix,
+    })
+}
+
+#[tauri::command]
+pub fn get_discovered_hosts(
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<Vec<DiscoveredHostDto>, MobileAppError> {
+    let guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    let hosts = guard.mdns_browser.as_ref().map_or_else(Vec::new, |b| {
+        b.snapshot()
+            .into_iter()
+            .map(|h| DiscoveredHostDto {
+                host_name: h.host_name,
+                addr: h.addr,
+                port: h.port,
+                pubkey_fingerprint: h.pubkey_fingerprint,
+            })
+            .collect()
+    });
+    Ok(hosts)
 }
 
 #[tauri::command]

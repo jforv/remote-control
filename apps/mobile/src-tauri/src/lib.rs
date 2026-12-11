@@ -16,6 +16,8 @@ pub fn run() {
             commands::classify_radial_fab,
             commands::dispatch_gesture_trigger,
             commands::dispatch_volume_event,
+            commands::parse_qr_pairing_uri,
+            commands::get_discovered_hosts,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SlideDeck Mobile Controller");

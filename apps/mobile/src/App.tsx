@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from "react";
-import type { ControllerStatusDto, InteractionMode } from "@slidedeck/shared-types";
+import type {
+  ControllerStatusDto,
+  DiscoveredHostDto,
+  InteractionMode,
+  ParsedPairingUriDto,
+} from "@slidedeck/shared-types";
 import {
   ConnectionBadge,
   FloatingMultiToolFab,
@@ -27,10 +32,30 @@ export const App: React.FC = () => {
     lastActionLabel: "Ready for Stage Mode",
   });
   const [laserCoords, setLaserCoords] = useState<{ x: number; y: number } | null>(null);
+  const [pairDrawerOpen, setPairDrawerOpen] = useState(false);
+  const [qrInput, setQrInput] = useState("");
+  const [parsedPair, setParsedPair] = useState<ParsedPairingUriDto | null>(null);
+  const [pairError, setPairError] = useState<string | null>(null);
+  const [hosts, setHosts] = useState<DiscoveredHostDto[]>([]);
 
   useEffect(() => {
     client.getStatus().then(setStatus).catch(() => {});
   }, []);
+
+  const refreshHosts = () => {
+    client.getDiscoveredHosts().then(setHosts).catch(() => {});
+  };
+
+  const handleParseQr = async () => {
+    try {
+      setPairError(null);
+      const parsed = await client.parseQrPairingUri(qrInput.trim());
+      setParsedPair(parsed);
+    } catch (err) {
+      setParsedPair(null);
+      setPairError(String(err));
+    }
+  };
 
   const showFab = status.interactionMode !== "GestureOnly";
   const enableGestures = status.interactionMode !== "FabOnly";
@@ -67,7 +92,62 @@ export const App: React.FC = () => {
         >
           VOL {status.volumeNavEnabled ? "ON" : "OFF"}
         </StageButton>
+        <StageButton
+          variant={pairDrawerOpen ? "primary" : "secondary"}
+          onClick={() => {
+            setPairDrawerOpen((v) => !v);
+            refreshHosts();
+          }}
+          style={{ minHeight: "36px", padding: "0 10px", fontSize: "12px" }}
+        >
+          PAIR
+        </StageButton>
       </header>
+
+      {pairDrawerOpen && (
+        <section
+          aria-label="LAN Pairing"
+          style={{
+            padding: "12px 16px",
+            background: "var(--bg-surface)",
+            borderBottom: "1px solid var(--border-subtle)",
+            display: "grid",
+            gap: "8px",
+          }}
+        >
+          <div style={{ display: "flex", gap: "8px" }}>
+            <input
+              type="text"
+              value={qrInput}
+              onChange={(e) => setQrInput(e.target.value)}
+              placeholder="Paste scanned slidedeck://pair?... URI"
+              style={{
+                flex: 1,
+                padding: "8px 10px",
+                borderRadius: "8px",
+                border: "1px solid var(--border-subtle)",
+                background: "var(--bg-stage)",
+                color: "var(--text-primary)",
+                fontSize: "13px",
+              }}
+            />
+            <StageButton variant="primary" onClick={handleParseQr} style={{ minHeight: "36px" }}>
+              Parse QR
+            </StageButton>
+          </div>
+          {pairError && <div style={{ color: "#fca5a5", fontSize: "12px" }}>{pairError}</div>}
+          {parsedPair && (
+            <div style={{ fontSize: "12px", color: "var(--accent-connected)", fontFamily: "var(--font-mono)" }}>
+              Ready: {parsedPair.addr}:{parsedPair.port} · PIN {parsedPair.pinCode} · FP {parsedPair.pubkeyFingerprint}
+            </div>
+          )}
+          {hosts.length > 0 && (
+            <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              Discovered Hosts: {hosts.map((h) => `${h.hostName} (${h.addr}:${h.port})`).join(", ")}
+            </div>
+          )}
+        </section>
+      )}
 
       <main style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <GestureCanvas

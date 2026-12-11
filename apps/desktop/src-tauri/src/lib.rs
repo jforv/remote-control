@@ -13,6 +13,7 @@ pub fn run() {
             commands::execute_command,
             commands::update_overlay_pointer,
             commands::revoke_active_session,
+            commands::revoke_device,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SlideDeck Desktop Host");

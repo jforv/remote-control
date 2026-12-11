@@ -1,4 +1,10 @@
-import type { ControllerStatusDto, InteractionMode, RadialTool } from "@slidedeck/shared-types";
+import type {
+  ControllerStatusDto,
+  DiscoveredHostDto,
+  InteractionMode,
+  ParsedPairingUriDto,
+  RadialTool,
+} from "@slidedeck/shared-types";
 
 export interface IRemoteClientService {
   getStatus(): Promise<ControllerStatusDto>;
@@ -6,6 +12,8 @@ export interface IRemoteClientService {
   setVolumeNavEnabled(enabled: boolean): Promise<ControllerStatusDto>;
   selectRadialTool(tool: RadialTool): Promise<ControllerStatusDto>;
   dispatchGesture(trigger: string): Promise<ControllerStatusDto>;
+  parseQrPairingUri(uri: string): Promise<ParsedPairingUriDto>;
+  getDiscoveredHosts(): Promise<DiscoveredHostDto[]>;
 }
 
 export class TauriRemoteClientService implements IRemoteClientService {
@@ -32,5 +40,13 @@ export class TauriRemoteClientService implements IRemoteClientService {
 
   async dispatchGesture(trigger: string): Promise<ControllerStatusDto> {
     return this.invoke<ControllerStatusDto>("dispatch_gesture_trigger", { trigger });
+  }
+
+  async parseQrPairingUri(uri: string): Promise<ParsedPairingUriDto> {
+    return this.invoke<ParsedPairingUriDto>("parse_qr_pairing_uri", { uri });
+  }
+
+  async getDiscoveredHosts(): Promise<DiscoveredHostDto[]> {
+    return this.invoke<DiscoveredHostDto[]>("get_discovered_hosts");
   }
 }

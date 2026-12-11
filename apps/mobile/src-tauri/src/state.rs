@@ -1,6 +1,7 @@
 use rc_algorithms::{
     GestureCommandMapper, GestureRecognizerFsm, RadialMenuClassifier, RadialTool, VolumeButtonFsm,
 };
+use rc_network::MdnsBrowser;
 use rc_protocol::{InteractionMode, OverlayMode};
 
 pub struct MobileControllerState {
@@ -12,6 +13,7 @@ pub struct MobileControllerState {
     pub active_tool: Option<RadialTool>,
     pub overlay_mode: OverlayMode,
     pub last_action_label: String,
+    pub mdns_browser: Option<MdnsBrowser>,
 }
 
 impl Default for MobileControllerState {
@@ -25,6 +27,7 @@ impl Default for MobileControllerState {
             active_tool: Some(RadialTool::Laser),
             overlay_mode: OverlayMode::Hidden,
             last_action_label: "Ready for Stage Mode".to_string(),
+            mdns_browser: MdnsBrowser::start().ok(),
         }
     }
 }
