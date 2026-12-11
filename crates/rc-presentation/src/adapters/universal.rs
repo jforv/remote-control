@@ -46,46 +46,85 @@ impl HidBackend for RecordingHidBackend {
     }
 }
 
-/// Native OS `HID` backend (`CGEvent` on `macOS`, `SendInput` on Windows).
+/// Native OS `HID` backend (`CGEvent` on `macOS`, `SendInput` on Windows) running on a
+/// dedicated thread so `!Send` `CGEventSource` handles stay thread-affine with zero `unsafe`.
+#[cfg(feature = "os-hid")]
+type HidRequest = (
+    HidKeyIntent,
+    std::sync::mpsc::SyncSender<Result<(), PresentationError>>,
+);
+
 #[cfg(feature = "os-hid")]
 pub struct OsHidBackend {
-    enigo: Mutex<enigo::Enigo>,
+    tx: Mutex<std::sync::mpsc::SyncSender<HidRequest>>,
 }
 
 #[cfg(feature = "os-hid")]
 impl OsHidBackend {
     pub fn new() -> Result<Self, PresentationError> {
-        let instance = enigo::Enigo::new(&enigo::Settings::default())
+        use enigo::{Direction, Key, Keyboard};
+
+        let (tx, rx) = std::sync::mpsc::sync_channel::<HidRequest>(16);
+        let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+
+        std::thread::Builder::new()
+            .name("slidedeck-hid".to_string())
+            .spawn(move || {
+                let mut instance = match enigo::Enigo::new(&enigo::Settings::default()) {
+                    Ok(e) => {
+                        let _ = init_tx.send(Ok(()));
+                        e
+                    }
+                    Err(err) => {
+                        let _ = init_tx.send(Err(err.to_string()));
+                        return;
+                    }
+                };
+
+                while let Ok((intent, reply)) = rx.recv() {
+                    let key = match intent {
+                        HidKeyIntent::RightArrow => Key::RightArrow,
+                        HidKeyIntent::LeftArrow => Key::LeftArrow,
+                        HidKeyIntent::Home => Key::Home,
+                        HidKeyIntent::End => Key::End,
+                        HidKeyIntent::StartShow => Key::F5,
+                        HidKeyIntent::Escape => Key::Escape,
+                        HidKeyIntent::BlackScreen => Key::Unicode('b'),
+                        HidKeyIntent::WhiteScreen => Key::Unicode('w'),
+                    };
+                    let res = instance
+                        .key(key, Direction::Click)
+                        .map_err(|e| PresentationError::Backend(e.to_string()));
+                    let _ = reply.send(res);
+                }
+            })
             .map_err(|e| PresentationError::Backend(e.to_string()))?;
-        Ok(Self {
-            enigo: Mutex::new(instance),
-        })
+
+        init_rx
+            .recv()
+            .map_err(|e| PresentationError::Backend(e.to_string()))?
+            .map_err(PresentationError::Backend)?;
+
+        Ok(Self { tx: Mutex::new(tx) })
     }
 }
 
 #[cfg(feature = "os-hid")]
 impl HidBackend for OsHidBackend {
     fn send_key(&self, intent: HidKeyIntent) -> Result<(), PresentationError> {
-        use enigo::{Direction, Key, Keyboard};
-
-        let key = match intent {
-            HidKeyIntent::RightArrow => Key::RightArrow,
-            HidKeyIntent::LeftArrow => Key::LeftArrow,
-            HidKeyIntent::Home => Key::Home,
-            HidKeyIntent::End => Key::End,
-            HidKeyIntent::StartShow => Key::F5,
-            HidKeyIntent::Escape => Key::Escape,
-            HidKeyIntent::BlackScreen => Key::Unicode('b'),
-            HidKeyIntent::WhiteScreen => Key::Unicode('w'),
-        };
-
-        let mut guard = self
-            .enigo
-            .lock()
-            .map_err(|_| PresentationError::Backend("enigo mutex poisoned".to_string()))?;
-        guard
-            .key(key, Direction::Click)
-            .map_err(|e| PresentationError::Backend(e.to_string()))
+        let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel(1);
+        {
+            let guard = self
+                .tx
+                .lock()
+                .map_err(|_| PresentationError::Backend("hid channel poisoned".to_string()))?;
+            guard
+                .send((intent, reply_tx))
+                .map_err(|e| PresentationError::Backend(e.to_string()))?;
+        }
+        reply_rx
+            .recv()
+            .map_err(|e| PresentationError::Backend(e.to_string()))?
     }
 }
 
