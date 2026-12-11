@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import type {
+  ControlCommandName,
   ControllerStatusDto,
   DiscoveredHostDto,
+  GestureKind,
   InteractionMode,
   ParsedPairingUriDto,
 } from "@slidedeck/shared-types";
@@ -22,6 +24,17 @@ const fabTools = new FabToolControllerService(client);
 const volumeNav = new VolumeNavigationService(client);
 
 const MODES: InteractionMode[] = ["Hybrid", "FabOnly", "GestureOnly"];
+const COMMAND_OPTIONS: ControlCommandName[] = [
+  "NextSlide",
+  "PrevSlide",
+  "FirstSlide",
+  "LastSlide",
+  "StartPresentation",
+  "EndPresentation",
+  "ToggleBlank",
+  "UndoAnnotation",
+  "ClearAnnotations",
+];
 
 export const App: React.FC = () => {
   const [status, setStatus] = useState<ControllerStatusDto>({
@@ -30,9 +43,15 @@ export const App: React.FC = () => {
     activeTool: "Laser",
     overlayMode: "Hidden",
     lastActionLabel: "Ready for Stage Mode",
+    gestureBindings: [
+      { gesture: "SwipeLeft", command: "NextSlide" },
+      { gesture: "SwipeRight", command: "PrevSlide" },
+      { gesture: "TwoFingerTap", command: "ToggleBlank" },
+    ],
   });
   const [laserCoords, setLaserCoords] = useState<{ x: number; y: number } | null>(null);
   const [pairDrawerOpen, setPairDrawerOpen] = useState(false);
+  const [gesturesDrawerOpen, setGesturesDrawerOpen] = useState(false);
   const [qrInput, setQrInput] = useState("");
   const [parsedPair, setParsedPair] = useState<ParsedPairingUriDto | null>(null);
   const [pairError, setPairError] = useState<string | null>(null);
@@ -96,13 +115,71 @@ export const App: React.FC = () => {
           variant={pairDrawerOpen ? "primary" : "secondary"}
           onClick={() => {
             setPairDrawerOpen((v) => !v);
+            setGesturesDrawerOpen(false);
             refreshHosts();
           }}
           style={{ minHeight: "36px", padding: "0 10px", fontSize: "12px" }}
         >
           PAIR
         </StageButton>
+        <StageButton
+          variant={gesturesDrawerOpen ? "primary" : "secondary"}
+          onClick={() => {
+            setGesturesDrawerOpen((v) => !v);
+            setPairDrawerOpen(false);
+          }}
+          style={{ minHeight: "36px", padding: "0 10px", fontSize: "12px" }}
+        >
+          MAP
+        </StageButton>
       </header>
+
+      {gesturesDrawerOpen && (
+        <section
+          aria-label="Custom Gesture Remapping"
+          style={{
+            padding: "12px 16px",
+            background: "var(--bg-surface)",
+            borderBottom: "1px solid var(--border-subtle)",
+            display: "grid",
+            gap: "8px",
+            maxHeight: "220px",
+            overflowY: "auto",
+          }}
+        >
+          {status.gestureBindings.map((b) => (
+            <div
+              key={b.gesture}
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}
+            >
+              <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)" }}>{b.gesture}</span>
+              <select
+                aria-label={`Command for ${b.gesture}`}
+                value={b.command}
+                onChange={(e) =>
+                  gestures
+                    .setBinding(b.gesture as GestureKind, e.target.value as ControlCommandName)
+                    .then(setStatus)
+                }
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--border-subtle)",
+                  background: "var(--bg-stage)",
+                  color: "var(--text-primary)",
+                  fontSize: "12px",
+                }}
+              >
+                {COMMAND_OPTIONS.map((cmd) => (
+                  <option key={cmd} value={cmd}>
+                    {cmd}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </section>
+      )}
 
       {pairDrawerOpen && (
         <section

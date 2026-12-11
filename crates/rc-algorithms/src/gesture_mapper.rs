@@ -1,5 +1,6 @@
 use crate::{GestureTrigger, RadialTool, VolumeAction};
 use rc_protocol::{BlankMode, ControlCommand, InteractionMode, OverlayMode};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Action produced by `GestureCommandMapper` for the mobile controller.
@@ -14,7 +15,7 @@ pub enum MappedAction {
     ToggleAirMouse,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum GestureKind {
     SwipeLeft,
     SwipeRight,
@@ -25,7 +26,28 @@ pub enum GestureKind {
     ThreeFingerSwipeDown,
 }
 
-/// SOLID Open/Closed strategy table mapping Gestures, FAB Tools, and Volume Buttons
+impl GestureKind {
+    pub const ALL: [Self; 7] = [
+        Self::SwipeLeft,
+        Self::SwipeRight,
+        Self::TwoFingerTap,
+        Self::TwoFingerSwipeLeft,
+        Self::TwoFingerSwipeDown,
+        Self::ThreeFingerSwipeUp,
+        Self::ThreeFingerSwipeDown,
+    ];
+}
+
+/// Serializable mobile controller preferences (`InteractionMode`, volume nav, custom bindings).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControllerPreferences {
+    pub interaction_mode: InteractionMode,
+    pub volume_nav_enabled: bool,
+    pub gesture_bindings: HashMap<GestureKind, ControlCommand>,
+}
+
+/// `SOLID` Open/Closed strategy table mapping Gestures, `FAB` Tools, and Volume Buttons
 /// to allowlisted `ControlCommand`s without modifying the recognizers.
 #[derive(Debug, Clone)]
 pub struct GestureCommandMapper {
@@ -81,6 +103,28 @@ impl GestureCommandMapper {
 
     pub fn set_gesture_binding(&mut self, gesture: GestureKind, command: ControlCommand) {
         self.gesture_table.insert(gesture, command);
+    }
+
+    pub fn all_bindings(&self) -> Vec<(GestureKind, ControlCommand)> {
+        GestureKind::ALL
+            .iter()
+            .filter_map(|&k| self.gesture_table.get(&k).cloned().map(|cmd| (k, cmd)))
+            .collect()
+    }
+
+    pub fn export_preferences(&self, volume_nav_enabled: bool) -> ControllerPreferences {
+        ControllerPreferences {
+            interaction_mode: self.mode,
+            volume_nav_enabled,
+            gesture_bindings: self.gesture_table.clone(),
+        }
+    }
+
+    pub fn apply_preferences(&mut self, prefs: &ControllerPreferences) {
+        self.mode = prefs.interaction_mode;
+        for (gesture, cmd) in &prefs.gesture_bindings {
+            self.gesture_table.insert(*gesture, cmd.clone());
+        }
     }
 
     pub fn map_gesture(&self, trigger: GestureTrigger) -> MappedAction {
@@ -172,5 +216,22 @@ mod tests {
             mapper.map_gesture(GestureTrigger::SwipeLeft),
             MappedAction::SendCommand(ControlCommand::PrevSlide)
         );
+    }
+
+    #[test]
+    fn exports_and_reapplies_json_preferences() {
+        let mut mapper = GestureCommandMapper::new(InteractionMode::Hybrid);
+        mapper.set_gesture_binding(GestureKind::TwoFingerTap, ControlCommand::NextSlide);
+        let prefs = mapper.export_preferences(false);
+        let json = serde_json::to_string(&prefs).expect("serialize prefs");
+        let parsed: ControllerPreferences = serde_json::from_str(&json).expect("deserialize prefs");
+
+        let mut restored = GestureCommandMapper::default();
+        restored.apply_preferences(&parsed);
+        assert_eq!(
+            restored.map_gesture(GestureTrigger::TwoFingerTap),
+            MappedAction::SendCommand(ControlCommand::NextSlide)
+        );
+        assert_eq!(restored.all_bindings().len(), GestureKind::ALL.len());
     }
 }
