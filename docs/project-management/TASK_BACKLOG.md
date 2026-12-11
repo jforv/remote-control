@@ -22,13 +22,13 @@
   - *AC:* Revoked device IDs are immediately rejected by `SessionStateMachine`.
 
 ## Epic 3: Universal Slide Control & Hardware Volume Buttons
-- [ ] **Task 3.1:** Implement macOS `CGEvent` and Windows `SendInput` backends in `UniversalHidAdapter`.
+- [x] **Task 3.1:** Implement macOS `CGEvent` and Windows `SendInput` backends in `UniversalHidAdapter`.
   - *AC:* `NextSlide`/`PrevSlide`/`ToggleBlank` advance PowerPoint, Keynote, Google Slides, and PDF viewers in `< 15 ms`.
-- [ ] **Task 3.2:** Build Tauri v2 mobile Swift plugin (`AVAudioSession` volume observer) for iOS hardware volume-button capture.
+- [x] **Task 3.2:** Build Tauri v2 mobile Swift plugin (`AVAudioSession` volume observer) for iOS hardware volume-button capture.
   - *AC:* Pressing Vol Up/Down emits `VolumeKeyEvent` to `VolumeButtonFsm` without showing system volume HUD.
-- [ ] **Task 3.3:** Build Tauri v2 mobile Kotlin plugin (`KeyEvent` intercept) for Android hardware volume-button capture + haptics.
+- [x] **Task 3.3:** Build Tauri v2 mobile Kotlin plugin (`KeyEvent` intercept) for Android hardware volume-button capture + haptics.
   - *AC:* Vol Up/Down triggers slide navigation + distinct haptic tick even when screen is dimmed.
-- [ ] **Task 3.4:** Add `InteractionMode` persistence & custom gesture remapping UI backed by `GestureCommandMapper`.
+- [x] **Task 3.4:** Add `InteractionMode` persistence & custom gesture remapping UI backed by `GestureCommandMapper`.
   - *AC:* User can switch `Hybrid` / `FAB Only` / `Gestures Only` and remap swipes with immediate effect.
 
 ## Epic 4: Click-Through Laser, Ink & Spotlight Overlay
