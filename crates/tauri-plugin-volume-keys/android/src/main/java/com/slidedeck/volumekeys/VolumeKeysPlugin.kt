@@ -2,10 +2,13 @@ package com.slidedeck.volumekeys
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.view.KeyEvent
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -22,6 +25,11 @@ class InterceptArgs {
 @InvokeArg
 class HapticArgs {
     var pattern: String = "NextSlideTick"
+}
+
+@InvokeArg
+class FloatingBubbleArgs {
+    var enabled: Boolean = false
 }
 
 @TauriPlugin
@@ -41,6 +49,48 @@ class VolumeKeysPlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(HapticArgs::class.java)
         fireHaptic(args.pattern)
         invoke.resolve()
+    }
+
+    @Command
+    fun setFloatingBubbleEnabled(invoke: Invoke) {
+        val args = invoke.parseArgs(FloatingBubbleArgs::class.java)
+        val granted = Settings.canDrawOverlays(activity)
+        if (args.enabled && !granted) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${activity.packageName}"),
+            )
+            activity.startActivity(intent)
+            invoke.resolve(bubbleStateObject(permissionGranted = false, active = false))
+            return
+        }
+
+        val serviceIntent = Intent(activity, FloatingFabOverlayService::class.java)
+        if (args.enabled) {
+            activity.startService(serviceIntent)
+        } else {
+            activity.stopService(serviceIntent)
+        }
+        invoke.resolve(bubbleStateObject(permissionGranted = granted, active = args.enabled && granted))
+    }
+
+    @Command
+    fun getFloatingBubbleState(invoke: Invoke) {
+        val granted = Settings.canDrawOverlays(activity)
+        invoke.resolve(
+            bubbleStateObject(
+                permissionGranted = granted,
+                active = FloatingFabOverlayService.isRunning,
+            ),
+        )
+    }
+
+    private fun bubbleStateObject(permissionGranted: Boolean, active: Boolean): JSObject {
+        return JSObject().apply {
+            put("supported", true)
+            put("permissionGranted", permissionGranted)
+            put("active", active)
+        }
     }
 
     fun onVolumeKeyEvent(keyCode: Int, event: KeyEvent): Boolean {

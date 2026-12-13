@@ -66,6 +66,8 @@ export const App: React.FC = () => {
       elapsedSecs: 0,
       targetSecs: 900,
     },
+    airMouseEnabled: false,
+    floatingBubbleActive: false,
   });
   const [stageTab, setStageTab] = useState<"notes" | "preview" | "split">("split");
   const [elapsedTick, setElapsedTick] = useState(0);
@@ -103,6 +105,56 @@ export const App: React.FC = () => {
     }, 1000);
     return () => clearInterval(id);
   }, [status.timer.running, status.timer.elapsedSecs]);
+
+  useEffect(() => {
+    if (!status.airMouseEnabled) return;
+    let lastAt = performance.now();
+    const degToRad = Math.PI / 180;
+    const handleMotion = (ev: DeviceMotionEvent) => {
+      const now = performance.now();
+      const dtMs = now - lastAt;
+      if (dtMs < 8) return;
+      lastAt = now;
+      const rot = ev.rotationRate;
+      const acc = ev.accelerationIncludingGravity;
+      const gx = (rot?.alpha ?? 0) * degToRad;
+      const gy = (rot?.beta ?? 0) * degToRad;
+      const gz = (rot?.gamma ?? 0) * degToRad;
+      const ax = acc?.x ?? 0;
+      const ay = acc?.y ?? 0;
+      const az = acc?.z ?? 9.81;
+      client
+        .processImuSample(gx, gy, gz, ax, ay, az, dtMs / 1000)
+        .then((coords) => {
+          if (coords) {
+            setLaserCoords({ x: coords[0], y: coords[1] });
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("devicemotion", handleMotion);
+    return () => window.removeEventListener("devicemotion", handleMotion);
+  }, [status.airMouseEnabled]);
+
+  const toggleAirMouse = async () => {
+    const next = !status.airMouseEnabled;
+    if (next && typeof DeviceMotionEvent !== "undefined") {
+      const maybeReq = (
+        DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> }
+      ).requestPermission;
+      if (typeof maybeReq === "function") {
+        try {
+          const perm = await maybeReq();
+          if (perm !== "granted") return;
+        } catch {
+          return;
+        }
+      }
+    }
+    const updated = await client.setAirMouseEnabled(next);
+    setStatus(updated);
+    if (!next) setLaserCoords(null);
+  };
 
   const refreshHosts = () => {
     client.getDiscoveredHosts().then(setHosts).catch(() => {});
@@ -164,6 +216,22 @@ export const App: React.FC = () => {
         >
           VOL {status.volumeNavEnabled ? "ON" : "OFF"}
         </StageButton>
+        <StageButton
+          variant={status.airMouseEnabled ? "primary" : "secondary"}
+          onClick={() => toggleAirMouse().catch(() => {})}
+          style={{ minHeight: "36px", padding: "0 10px", fontSize: "12px" }}
+        >
+          AIR {status.airMouseEnabled ? "ON" : "OFF"}
+        </StageButton>
+        {status.airMouseEnabled && (
+          <StageButton
+            variant="secondary"
+            onClick={() => client.recenterAirMouse().then(setStatus)}
+            style={{ minHeight: "36px", padding: "0 10px", fontSize: "12px" }}
+          >
+            CENTER
+          </StageButton>
+        )}
         <StageButton
           variant={pairDrawerOpen ? "primary" : "secondary"}
           onClick={() => {

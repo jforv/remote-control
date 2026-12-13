@@ -85,6 +85,12 @@ export interface PresentationTimerDto {
   targetSecs: number;
 }
 
+export interface FloatingBubbleStateDto {
+  supported: boolean;
+  permissionGranted: boolean;
+  active: boolean;
+}
+
 export interface ControllerStatusDto {
   interactionMode: InteractionMode;
   volumeNavEnabled: boolean;
@@ -97,4 +103,6 @@ export interface ControllerStatusDto {
   speakerNotes: string;
   currentPreviewDataUrl: string | null;
   timer: PresentationTimerDto;
+  airMouseEnabled: boolean;
+  floatingBubbleActive: boolean;
 }

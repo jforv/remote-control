@@ -26,6 +26,11 @@ pub fn run() {
             commands::pause_timer,
             commands::reset_timer,
             commands::set_timer_target,
+            commands::set_air_mouse_enabled,
+            commands::recenter_air_mouse,
+            commands::process_imu_sample,
+            commands::set_floating_bubble_enabled,
+            commands::get_floating_bubble_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SlideDeck Mobile Controller");

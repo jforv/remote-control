@@ -2,6 +2,7 @@ import type {
   ControlCommandName,
   ControllerStatusDto,
   DiscoveredHostDto,
+  FloatingBubbleStateDto,
   GestureKind,
   InteractionMode,
   ParsedPairingUriDto,
@@ -24,6 +25,19 @@ export interface IRemoteClientService {
   pauseTimer(): Promise<ControllerStatusDto>;
   resetTimer(): Promise<ControllerStatusDto>;
   setTimerTarget(targetSecs: number): Promise<ControllerStatusDto>;
+  setAirMouseEnabled(enabled: boolean): Promise<ControllerStatusDto>;
+  recenterAirMouse(): Promise<ControllerStatusDto>;
+  processImuSample(
+    gx: number,
+    gy: number,
+    gz: number,
+    ax: number,
+    ay: number,
+    az: number,
+    dtSecs: number,
+  ): Promise<[number, number] | null>;
+  setFloatingBubbleEnabled(enabled: boolean): Promise<FloatingBubbleStateDto>;
+  getFloatingBubbleState(): Promise<FloatingBubbleStateDto>;
 }
 
 export class TauriRemoteClientService implements IRemoteClientService {
@@ -109,5 +123,41 @@ export class TauriRemoteClientService implements IRemoteClientService {
 
   async setTimerTarget(targetSecs: number): Promise<ControllerStatusDto> {
     return this.invoke<ControllerStatusDto>("set_timer_target", { targetSecs });
+  }
+
+  async setAirMouseEnabled(enabled: boolean): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("set_air_mouse_enabled", { enabled });
+  }
+
+  async recenterAirMouse(): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("recenter_air_mouse");
+  }
+
+  async processImuSample(
+    gx: number,
+    gy: number,
+    gz: number,
+    ax: number,
+    ay: number,
+    az: number,
+    dtSecs: number,
+  ): Promise<[number, number] | null> {
+    return this.invoke<[number, number] | null>("process_imu_sample", {
+      gx,
+      gy,
+      gz,
+      ax,
+      ay,
+      az,
+      dtSecs,
+    });
+  }
+
+  async setFloatingBubbleEnabled(enabled: boolean): Promise<FloatingBubbleStateDto> {
+    return this.invoke<FloatingBubbleStateDto>("set_floating_bubble_enabled", { enabled });
+  }
+
+  async getFloatingBubbleState(): Promise<FloatingBubbleStateDto> {
+    return this.invoke<FloatingBubbleStateDto>("get_floating_bubble_state");
   }
 }

@@ -1,4 +1,6 @@
-use crate::models::{HapticPattern, VolumePluginConfig, VolumePluginError};
+use crate::models::{
+    FloatingBubbleConfig, FloatingBubbleState, HapticPattern, VolumePluginConfig, VolumePluginError,
+};
 use std::sync::Mutex;
 use tauri::{
     plugin::{PluginApi, PluginHandle},
@@ -41,6 +43,24 @@ impl<R: Runtime> VolumeKeys<R> {
         }
         self.handle
             .run_mobile_plugin::<()>("triggerHaptic", HapticPayload { pattern })
+            .map_err(|e| VolumePluginError::Plugin(e.to_string()))
+    }
+
+    pub fn set_floating_bubble_enabled(
+        &self,
+        enabled: bool,
+    ) -> Result<FloatingBubbleState, VolumePluginError> {
+        self.handle
+            .run_mobile_plugin::<FloatingBubbleState>(
+                "setFloatingBubbleEnabled",
+                FloatingBubbleConfig { enabled },
+            )
+            .map_err(|e| VolumePluginError::Plugin(e.to_string()))
+    }
+
+    pub fn floating_bubble_state(&self) -> Result<FloatingBubbleState, VolumePluginError> {
+        self.handle
+            .run_mobile_plugin::<FloatingBubbleState>("getFloatingBubbleState", ())
             .map_err(|e| VolumePluginError::Plugin(e.to_string()))
     }
 }

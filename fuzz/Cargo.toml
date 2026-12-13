@@ -1,0 +1,27 @@
+[package]
+name = "slidedeck-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rc-crypto = { path = "../crates/rc-crypto" }
+rc-protocol = { path = "../crates/rc-protocol" }
+
+[[bin]]
+name = "fuzz_protocol_decode"
+path = "fuzz_targets/fuzz_protocol_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_crypto_open"
+path = "fuzz_targets/fuzz_crypto_open.rs"
+test = false
+doc = false
+bench = false

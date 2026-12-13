@@ -1,4 +1,4 @@
-use crate::models::{HapticPattern, VolumePluginConfig, VolumePluginError};
+use crate::models::{FloatingBubbleState, HapticPattern, VolumePluginConfig, VolumePluginError};
 use std::sync::Mutex;
 use tauri::{AppHandle, Runtime};
 
@@ -24,6 +24,19 @@ impl<R: Runtime> VolumeKeys<R> {
     #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
     pub fn trigger_haptic(&self, _pattern: HapticPattern) -> Result<(), VolumePluginError> {
         Ok(())
+    }
+
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    pub fn set_floating_bubble_enabled(
+        &self,
+        _enabled: bool,
+    ) -> Result<FloatingBubbleState, VolumePluginError> {
+        Ok(FloatingBubbleState::default())
+    }
+
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    pub fn floating_bubble_state(&self) -> Result<FloatingBubbleState, VolumePluginError> {
+        Ok(FloatingBubbleState::default())
     }
 }
 

@@ -1,6 +1,6 @@
 use rc_algorithms::{
-    ControllerPreferences, GestureCommandMapper, GestureRecognizerFsm, RadialMenuClassifier,
-    RadialTool, VolumeButtonFsm,
+    AirMouseController, ControllerPreferences, GestureCommandMapper, GestureRecognizerFsm,
+    RadialMenuClassifier, RadialTool, VolumeButtonFsm,
 };
 use rc_network::MdnsBrowser;
 use rc_protocol::{ControlCommand, InteractionMode, OverlayMode, PointerDatagram, SlideState};
@@ -64,6 +64,8 @@ pub struct MobileControllerState {
     pub timer_started_at: Option<Instant>,
     pub timer_accumulated_secs: u64,
     pub timer_target_secs: u64,
+    pub air_mouse: AirMouseController,
+    pub floating_bubble_active: bool,
 }
 
 impl Default for MobileControllerState {
@@ -110,6 +112,8 @@ impl Default for MobileControllerState {
             timer_started_at: None,
             timer_accumulated_secs: 0,
             timer_target_secs: 900,
+            air_mouse: AirMouseController::new(),
+            floating_bubble_active: false,
         }
     }
 }
