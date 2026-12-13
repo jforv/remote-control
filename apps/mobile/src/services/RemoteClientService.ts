@@ -20,6 +20,10 @@ export interface IRemoteClientService {
   getDiscoveredHosts(): Promise<DiscoveredHostDto[]>;
   sendPointerSample(xNorm: number, yNorm: number, mode: PointerMode, pressure?: number): Promise<void>;
   connectHost(addr: string, port: number, pinCode: string, deviceName?: string): Promise<ControllerStatusDto>;
+  startTimer(): Promise<ControllerStatusDto>;
+  pauseTimer(): Promise<ControllerStatusDto>;
+  resetTimer(): Promise<ControllerStatusDto>;
+  setTimerTarget(targetSecs: number): Promise<ControllerStatusDto>;
 }
 
 export class TauriRemoteClientService implements IRemoteClientService {
@@ -89,5 +93,21 @@ export class TauriRemoteClientService implements IRemoteClientService {
       pinCode,
       deviceName,
     });
+  }
+
+  async startTimer(): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("start_timer");
+  }
+
+  async pauseTimer(): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("pause_timer");
+  }
+
+  async resetTimer(): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("reset_timer");
+  }
+
+  async setTimerTarget(targetSecs: number): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("set_timer_target", { targetSecs });
   }
 }

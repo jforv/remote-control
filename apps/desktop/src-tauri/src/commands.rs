@@ -8,7 +8,9 @@ use rc_crypto::{PairingSession, DEFAULT_PAIRING_TTL_SECS};
 use rc_network::{LanHostServer, TrustedDevice, TrustedDeviceStore};
 use rc_overlay::{select_monitor, MonitorInfo, OverlayFrameSnapshot};
 use rc_presentation::CommandDispatcher;
-use rc_protocol::{BlankMode, ControlCommand, OverlayMode, PointerDatagram, PointerMode};
+use rc_protocol::{
+    BlankMode, ControlCommand, HostEvent, OverlayMode, PointerDatagram, PointerMode,
+};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -268,6 +270,18 @@ fn spawn_lan_host_task(
         let ptr_scene = Arc::clone(&overlay_scene);
         let origin = Instant::now();
 
+        let initial_events = {
+            let state_ref = app_handle.state::<Mutex<HostRuntimeState>>();
+            state_ref
+                .lock()
+                .map_or_else(|_| Vec::new(), |mut guard| guard.collect_sync_events())
+        };
+        for ev in initial_events {
+            if ctrl.send_event(ev).await.is_err() {
+                return;
+            }
+        }
+
         tauri::async_runtime::spawn(async move {
             loop {
                 let now_us = origin.elapsed().as_micros() as u64;
@@ -300,19 +314,33 @@ fn spawn_lan_host_task(
                 break;
             };
             let state_ref = app_handle.state::<Mutex<HostRuntimeState>>();
-            let snapshot = {
+            let (snapshot, events) = {
                 let Ok(mut guard) = state_ref.lock() else {
                     break;
                 };
                 let dispatcher = CommandDispatcher::new(&guard.registry, &guard.overlay_port);
-                if dispatcher.dispatch(&cmd).is_ok() {
-                    guard.audit_trail.push(format!("LAN Command: {cmd:?}"));
+                let mut outgoing = Vec::new();
+                match dispatcher.dispatch(&cmd) {
+                    Ok(Some(nonce)) => {
+                        outgoing.push(HostEvent::Pong(nonce));
+                    }
+                    Ok(None) => {
+                        guard.audit_trail.push(format!("LAN Command: {cmd:?}"));
+                        outgoing.extend(guard.collect_sync_events());
+                    }
+                    Err(_) => {}
                 }
-                guard.overlay_scene.lock().ok().map(|s| s.snapshot())
+                let snap = guard.overlay_scene.lock().ok().map(|s| s.snapshot());
+                (snap, outgoing)
             };
             if let Some(snap) = snapshot {
                 apply_overlay_window_state(&app_handle, snap.mode);
                 emit_overlay_snapshot(&app_handle, &snap);
+            }
+            for ev in events {
+                if ctrl.send_event(ev).await.is_err() {
+                    return;
+                }
             }
         }
     });

@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default capabilities for the Mobile Stage-Mode Controller",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:event:default"]
 }

@@ -40,11 +40,11 @@
   - *AC:* Smooth 60–120 fps rendering with zero memory growth over a 60-minute talk.
 
 ## Epic 5: Native PowerPoint & Keynote Integration
-- [ ] **Task 5.1:** Implement Windows COM PowerPoint adapter (`windows-rs`) implementing `SlideNavigator` + `SlideInspector`.
+- [x] **Task 5.1:** Implement Windows COM PowerPoint adapter (`windows-rs`) implementing `SlideNavigator` + `SlideInspector`.
   - *AC:* Reads current slide index, total slides, speaker notes, and exports slide PNGs.
-- [ ] **Task 5.2:** Implement macOS AppleScript/ScriptingBridge adapters for Keynote & PowerPoint.
+- [x] **Task 5.2:** Implement macOS AppleScript/ScriptingBridge adapters for Keynote & PowerPoint.
   - *AC:* Reads slide index, total slides, and speaker notes from active Keynote/PowerPoint deck.
-- [ ] **Task 5.3:** Wire `SlidePreviewCache` (BLAKE3 + LRU) over encrypted control channel to Mobile preview & notes tabs.
+- [x] **Task 5.3:** Wire `SlidePreviewCache` (BLAKE3 + LRU) over encrypted control channel to Mobile preview & notes tabs.
   - *AC:* Revisiting a slide transmits 0 image bytes; speaker notes render in `< 50 ms`.
 
 ## Epic 6: Air-Mouse IMU, Hardening & Release

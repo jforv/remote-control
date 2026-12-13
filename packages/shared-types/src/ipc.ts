@@ -79,6 +79,12 @@ export interface HostStatusDto {
   lanPort: number | null;
 }
 
+export interface PresentationTimerDto {
+  running: boolean;
+  elapsedSecs: number;
+  targetSecs: number;
+}
+
 export interface ControllerStatusDto {
   interactionMode: InteractionMode;
   volumeNavEnabled: boolean;
@@ -87,4 +93,8 @@ export interface ControllerStatusDto {
   lastActionLabel: string;
   gestureBindings: GestureBindingDto[];
   connectedHost: string | null;
+  slideState: SlideStateDto;
+  speakerNotes: string;
+  currentPreviewDataUrl: string | null;
+  timer: PresentationTimerDto;
 }

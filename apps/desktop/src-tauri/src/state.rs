@@ -1,8 +1,14 @@
 use rc_crypto::PairingSession;
 use rc_network::{InMemoryTrustStore, SessionStateMachine};
 use rc_overlay::OverlayScene;
-use rc_presentation::{AdapterRegistry, MockPresentationAdapter, OverlayPort, UniversalHidAdapter};
-use rc_protocol::{OverlayMode, SlideState};
+#[cfg(target_os = "windows")]
+use rc_presentation::WindowsPowerPointAdapter;
+use rc_presentation::{
+    AdapterRegistry, MockPresentationAdapter, OverlayPort, SlidePreviewCache, UniversalHidAdapter,
+};
+#[cfg(target_os = "macos")]
+use rc_presentation::{MacOsKeynoteAdapter, MacOsPowerPointAdapter};
+use rc_protocol::{HostEvent, OverlayMode, SlideState};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -51,16 +57,24 @@ pub struct HostRuntimeState {
     pub pointer_origin: Instant,
     pub lan_port: Option<u16>,
     pub lan_shutdown: Option<tokio::sync::watch::Sender<bool>>,
+    pub preview_cache: SlidePreviewCache,
 }
 
 impl Default for HostRuntimeState {
     fn default() -> Self {
         let mut registry = AdapterRegistry::new();
         registry.register(Box::new(UniversalHidAdapter::default()));
+        #[cfg(target_os = "windows")]
+        registry.register(Box::new(WindowsPowerPointAdapter::native()));
+        #[cfg(target_os = "macos")]
+        {
+            registry.register(Box::new(MacOsKeynoteAdapter::native()));
+            registry.register(Box::new(MacOsPowerPointAdapter::native()));
+        }
         registry.register(Box::new(MockPresentationAdapter::new(
             "powerpoint-mock",
             "PowerPoint (Simulated)",
-            100,
+            50,
             true,
         )));
         let overlay_scene = Arc::new(Mutex::new(OverlayScene::new()));
@@ -80,11 +94,30 @@ impl Default for HostRuntimeState {
             pointer_origin: Instant::now(),
             lan_port: None,
             lan_shutdown: None,
+            preview_cache: SlidePreviewCache::new(32),
         }
     }
 }
 
 impl HostRuntimeState {
+    pub fn collect_sync_events(&mut self) -> Vec<HostEvent> {
+        let overlay_mode = self
+            .overlay_scene
+            .lock()
+            .map_or(OverlayMode::Hidden, |s| s.mode());
+        if let Some(adapter) = self.registry.active() {
+            if let Some(inspector) = adapter.inspector() {
+                if let Ok(events) = self
+                    .preview_cache
+                    .build_sync_events(inspector, overlay_mode)
+                {
+                    return events;
+                }
+            }
+        }
+        vec![HostEvent::SlideStateChanged(self.snapshot_slide_state())]
+    }
+
     pub fn snapshot_slide_state(&self) -> SlideState {
         if let Some(adapter) = self.registry.active() {
             if let Some(inspector) = adapter.inspector() {
