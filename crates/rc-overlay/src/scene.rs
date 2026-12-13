@@ -193,7 +193,10 @@ mod tests {
         }
         assert_eq!(scene.snapshot().committed_strokes.len(), 1);
         scene.undo_stroke();
-        assert!(scene.snapshot().committed_strokes.is_empty());
+        assert_eq!(
+            scene.snapshot().committed_strokes,
+            Vec::<Vec<Point2D>>::new()
+        );
         scene.clear_strokes();
         assert_eq!(scene.snapshot().active_stroke, Vec::new());
     }
