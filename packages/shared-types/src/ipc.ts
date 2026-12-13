@@ -56,6 +56,17 @@ export interface ParsedPairingUriDto {
   expiresAtUnix: number;
 }
 
+export interface MonitorInfoDto {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
+  isPrimary: boolean;
+}
+
 export interface HostStatusDto {
   sessionState: string;
   connectedDevice: string | null;
@@ -63,6 +74,9 @@ export interface HostStatusDto {
   slideState: SlideStateDto;
   auditTrail: string[];
   trustedDevices: TrustedDeviceDto[];
+  selectedMonitorId: string | null;
+  overlayClickThrough: boolean;
+  lanPort: number | null;
 }
 
 export interface ControllerStatusDto {
@@ -72,4 +86,5 @@ export interface ControllerStatusDto {
   overlayMode: OverlayMode;
   lastActionLabel: string;
   gestureBindings: GestureBindingDto[];
+  connectedHost: string | null;
 }

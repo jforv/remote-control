@@ -21,6 +21,7 @@ serde_json = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-volume-keys = { path = "../../../crates/tauri-plugin-volume-keys" }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

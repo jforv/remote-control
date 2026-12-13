@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Immutable snapshot passed from `OverlayScene` to any `OverlayRenderer` (Tauri canvas, WebGPU, etc.).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OverlayFrameSnapshot {
     pub mode: OverlayMode,
     pub pointer: Option<Point2D>,

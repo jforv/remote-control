@@ -1,51 +1,53 @@
 import React, { useEffect, useRef } from "react";
 import ReactDOM from "react-dom/client";
 import type { OverlayFrameSnapshotDto } from "@slidedeck/shared-types";
+import { renderOverlayFrame } from "@slidedeck/ui-kit";
 
 const OverlayCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const latestSnapshotRef = useRef<OverlayFrameSnapshotDto | null>(null);
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    const renderSnapshot = (snap: OverlayFrameSnapshotDto) => {
+    let rafId = 0;
+
+    const syncCanvasSize = () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
       const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (snap.mode === "Spotlight" && snap.pointer) {
-        ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.globalCompositeOperation = "destination-out";
-        ctx.beginPath();
-        ctx.arc(
-          snap.pointer.x * canvas.width,
-          snap.pointer.y * canvas.height,
-          snap.spotlightRadius * Math.min(canvas.width, canvas.height),
-          0,
-          Math.PI * 2,
-        );
-        ctx.fill();
-        ctx.globalCompositeOperation = "source-over";
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-
-      if (snap.mode === "Laser" && snap.pointer) {
-        const px = snap.pointer.x * canvas.width;
-        const py = snap.pointer.y * canvas.height;
-        ctx.fillStyle = "rgba(239, 68, 68, 0.95)";
-        ctx.beginPath();
-        ctx.arc(px, py, 8, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      dirtyRef.current = true;
     };
+
+    const tick = () => {
+      if (dirtyRef.current && latestSnapshotRef.current && canvasRef.current) {
+        const ctx = canvasRef.current.getContext("2d");
+        if (ctx) {
+          renderOverlayFrame(ctx, window.innerWidth, window.innerHeight, latestSnapshotRef.current);
+        }
+        dirtyRef.current = false;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    syncCanvasSize();
+    window.addEventListener("resize", syncCanvasSize);
+    rafId = window.requestAnimationFrame(tick);
 
     import("@tauri-apps/api/event")
       .then(({ listen }) =>
-        listen<OverlayFrameSnapshotDto>("overlay-frame", (e) => renderSnapshot(e.payload)),
+        listen<OverlayFrameSnapshotDto>("overlay-frame", (e) => {
+          latestSnapshotRef.current = e.payload;
+          dirtyRef.current = true;
+        }),
       )
       .then((fn) => {
         unlisten = fn;
@@ -53,6 +55,8 @@ const OverlayCanvas: React.FC = () => {
       .catch(() => {});
 
     return () => {
+      window.removeEventListener("resize", syncCanvasSize);
+      window.cancelAnimationFrame(rafId);
       if (unlisten) unlisten();
     };
   }, []);

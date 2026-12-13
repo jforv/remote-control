@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
-import type { HostStatusDto, PairingBundleDto } from "@slidedeck/shared-types";
+import type { HostStatusDto, MonitorInfoDto, OverlayMode, PairingBundleDto } from "@slidedeck/shared-types";
 import { ConnectionBadge, StageButton } from "@slidedeck/ui-kit";
 import { TauriHostBridge } from "./services/HostBridgeService.js";
 
 const bridge = new TauriHostBridge();
+const OVERLAY_MODES: OverlayMode[] = ["Hidden", "Laser", "Spotlight", "Ink"];
 
 export const App: React.FC = () => {
   const [status, setStatus] = useState<HostStatusDto | null>(null);
+  const [monitors, setMonitors] = useState<MonitorInfoDto[]>([]);
   const [pairing, setPairing] = useState<PairingBundleDto | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -15,6 +17,10 @@ export const App: React.FC = () => {
       .getHostStatus()
       .then(setStatus)
       .catch((err) => setError(String(err)));
+    bridge
+      .listMonitors()
+      .then(setMonitors)
+      .catch(() => {});
   }, []);
 
   const handlePair = async () => {
@@ -102,6 +108,59 @@ export const App: React.FC = () => {
             Click "Generate Pairing Token" to start a 120-second X25519 pairing session.
           </p>
         )}
+      </section>
+
+      <section style={{ padding: "16px", borderRadius: "12px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", gap: "8px", flexWrap: "wrap" }}>
+          <div>
+            <strong>Overlay &amp; Display</strong>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px" }}>
+              {status?.overlayClickThrough ?? true ? "Click-Through Active" : "Click-Through Off"} · Mode: {status?.slideState.overlayMode ?? "Hidden"}
+            </div>
+          </div>
+          <select
+            aria-label="Overlay Display"
+            value={status?.selectedMonitorId ?? monitors.find((m) => m.isPrimary)?.id ?? ""}
+            onChange={(e) => bridge.setOverlayMonitor(e.target.value).then(setStatus).catch((err) => setError(String(err)))}
+            style={{
+              padding: "6px 10px",
+              borderRadius: "8px",
+              border: "1px solid var(--border-subtle)",
+              background: "var(--bg-stage)",
+              color: "var(--text-primary)",
+              fontSize: "13px",
+            }}
+          >
+            {monitors.length === 0 ? (
+              <option value="">Primary Display</option>
+            ) : (
+              monitors.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.width}x{m.height}){m.isPrimary ? " ★" : ""}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          {OVERLAY_MODES.map((mode) => (
+            <StageButton
+              key={mode}
+              variant={status?.slideState.overlayMode === mode ? "primary" : "secondary"}
+              onClick={() => bridge.setOverlayMode(mode).then(setStatus).catch((err) => setError(String(err)))}
+              style={{ minHeight: "36px", padding: "0 12px", fontSize: "13px" }}
+            >
+              {mode}
+            </StageButton>
+          ))}
+          <StageButton
+            variant="secondary"
+            onClick={() => bridge.executeCommand("ClearAnnotations").then(setStatus).catch((err) => setError(String(err)))}
+            style={{ minHeight: "36px", padding: "0 12px", fontSize: "13px" }}
+          >
+            Clear Ink
+          </StageButton>
+        </div>
       </section>
 
       <section style={{ padding: "16px", borderRadius: "12px", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)" }}>

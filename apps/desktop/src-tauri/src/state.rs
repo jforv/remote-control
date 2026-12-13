@@ -4,6 +4,7 @@ use rc_overlay::OverlayScene;
 use rc_presentation::{AdapterRegistry, MockPresentationAdapter, OverlayPort, UniversalHidAdapter};
 use rc_protocol::{OverlayMode, SlideState};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// Bridges `OverlayPort` trait calls into the shared `OverlayScene`.
 pub struct SharedOverlayPort {
@@ -42,8 +43,14 @@ pub struct HostRuntimeState {
     pub overlay_scene: Arc<Mutex<OverlayScene>>,
     pub overlay_port: SharedOverlayPort,
     pub active_pairing: Option<PairingSession>,
-    pub trust_store: InMemoryTrustStore,
+    pub trust_store: Arc<InMemoryTrustStore>,
     pub audit_trail: Vec<String>,
+    pub selected_monitor_id: Option<String>,
+    pub overlay_click_through: bool,
+    pub pointer_seq: u64,
+    pub pointer_origin: Instant,
+    pub lan_port: Option<u16>,
+    pub lan_shutdown: Option<tokio::sync::watch::Sender<bool>>,
 }
 
 impl Default for HostRuntimeState {
@@ -65,8 +72,14 @@ impl Default for HostRuntimeState {
             overlay_scene,
             overlay_port,
             active_pairing: None,
-            trust_store: InMemoryTrustStore::new(),
+            trust_store: Arc::new(InMemoryTrustStore::new()),
             audit_trail: Vec::new(),
+            selected_monitor_id: None,
+            overlay_click_through: true,
+            pointer_seq: 1,
+            pointer_origin: Instant::now(),
+            lan_port: None,
+            lan_shutdown: None,
         }
     }
 }

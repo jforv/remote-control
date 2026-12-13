@@ -3,8 +3,14 @@ use rc_algorithms::{
     RadialTool, VolumeButtonFsm,
 };
 use rc_network::MdnsBrowser;
-use rc_protocol::{InteractionMode, OverlayMode};
+use rc_protocol::{ControlCommand, InteractionMode, OverlayMode, PointerDatagram};
 use std::path::PathBuf;
+use std::time::Instant;
+
+pub enum MobileOutbound {
+    Command(ControlCommand),
+    Pointer(PointerDatagram),
+}
 
 pub struct MobileControllerState {
     pub mapper: GestureCommandMapper,
@@ -17,6 +23,10 @@ pub struct MobileControllerState {
     pub last_action_label: String,
     pub mdns_browser: Option<MdnsBrowser>,
     pub preferences_path: Option<PathBuf>,
+    pub pointer_seq: u64,
+    pub pointer_origin: Instant,
+    pub connected_host: Option<String>,
+    pub outbound_tx: Option<tokio::sync::mpsc::Sender<MobileOutbound>>,
 }
 
 impl Default for MobileControllerState {
@@ -45,6 +55,10 @@ impl Default for MobileControllerState {
             last_action_label: "Ready for Stage Mode".to_string(),
             mdns_browser: MdnsBrowser::start().ok(),
             preferences_path: Some(preferences_path),
+            pointer_seq: 1,
+            pointer_origin: Instant::now(),
+            connected_host: None,
+            outbound_tx: None,
         }
     }
 }

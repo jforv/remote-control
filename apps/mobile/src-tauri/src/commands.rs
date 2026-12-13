@@ -1,11 +1,15 @@
 #![allow(clippy::needless_pass_by_value)]
+#![allow(clippy::used_underscore_binding)]
 
-use crate::state::MobileControllerState;
+use crate::state::{MobileControllerState, MobileOutbound};
 use rc_algorithms::{GestureKind, GestureTrigger, MappedAction, RadialTool, VolumeButtonEvent};
 use rc_crypto::parse_pairing_uri;
-use rc_network::DiscoveryBrowser;
-use rc_protocol::{BlankMode, ControlCommand, InteractionMode, OverlayMode};
+use rc_network::{DiscoveryBrowser, LanMobileSession};
+use rc_protocol::{
+    BlankMode, ControlCommand, InteractionMode, OverlayMode, PointerDatagram, PointerMode,
+};
 use serde::Serialize;
+use std::net::SocketAddr;
 use std::sync::Mutex;
 use tauri::State;
 use tauri_plugin_volume_keys::{HapticPattern, VolumeKeysExt};
@@ -21,6 +25,10 @@ pub enum MobileAppError {
     UnknownCommand(String),
     #[error("invalid pairing URI: {0}")]
     InvalidPairing(#[from] rc_crypto::CryptoError),
+    #[error("network error: {0}")]
+    Network(#[from] rc_network::NetworkError),
+    #[error("invalid host address: {0}")]
+    InvalidAddress(String),
 }
 
 impl Serialize for MobileAppError {
@@ -48,6 +56,7 @@ pub struct ControllerStatusDto {
     pub overlay_mode: OverlayMode,
     pub last_action_label: String,
     pub gesture_bindings: Vec<GestureBindingDto>,
+    pub connected_host: Option<String>,
 }
 
 fn command_name(cmd: &ControlCommand) -> String {
@@ -86,6 +95,7 @@ fn snapshot(guard: &MobileControllerState) -> ControllerStatusDto {
         overlay_mode: guard.overlay_mode,
         last_action_label: guard.last_action_label.clone(),
         gesture_bindings,
+        connected_host: guard.connected_host.clone(),
     }
 }
 
@@ -95,6 +105,9 @@ fn apply_mapped_action(guard: &mut MobileControllerState, mapped: &MappedAction)
         MappedAction::SendCommand(cmd) => {
             if let ControlCommand::SetOverlayMode(mode) = cmd {
                 guard.overlay_mode = *mode;
+            }
+            if let Some(tx) = &guard.outbound_tx {
+                let _ = tx.try_send(MobileOutbound::Command(cmd.clone()));
             }
             guard.last_action_label = format!("Command: {cmd:?}");
         }
@@ -302,5 +315,74 @@ pub fn dispatch_volume_event(
             let _ = app.volume_keys().trigger_haptic(pattern);
         }
     }
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn send_pointer_sample(
+    x_norm: f32,
+    y_norm: f32,
+    mode: PointerMode,
+    pressure: Option<u8>,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<(), MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    let seq = guard.pointer_seq;
+    guard.pointer_seq += 1;
+    let timestamp_us = guard.pointer_origin.elapsed().as_micros() as u32;
+    guard.overlay_mode = match mode {
+        PointerMode::Laser => OverlayMode::Laser,
+        PointerMode::Spotlight => OverlayMode::Spotlight,
+        PointerMode::InkDown | PointerMode::InkMove | PointerMode::InkUp => OverlayMode::Ink,
+        PointerMode::Hover => guard.overlay_mode,
+    };
+
+    let dg = PointerDatagram {
+        seq,
+        timestamp_us,
+        x_norm: x_norm.clamp(0.0, 1.0),
+        y_norm: y_norm.clamp(0.0, 1.0),
+        mode,
+        pressure: pressure.unwrap_or(255),
+    };
+    if let Some(tx) = &guard.outbound_tx {
+        let _ = tx.try_send(MobileOutbound::Pointer(dg));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn connect_host(
+    addr: String,
+    port: u16,
+    pin_code: String,
+    device_name: Option<String>,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let target = format!("{addr}:{port}");
+    let socket_addr: SocketAddr = target
+        .parse()
+        .map_err(|_| MobileAppError::InvalidAddress(target.clone()))?;
+    let name = device_name.unwrap_or_else(|| "SlideDeck Mobile".to_string());
+    let mut session =
+        LanMobileSession::connect_and_pair(socket_addr, pin_code, "mobile-stage", name).await?;
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<MobileOutbound>(64);
+    tauri::async_runtime::spawn(async move {
+        while let Some(item) = rx.recv().await {
+            let res = match item {
+                MobileOutbound::Command(cmd) => session.send_command(cmd).await,
+                MobileOutbound::Pointer(dg) => session.send_pointer_datagram(dg).await,
+            };
+            if res.is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.outbound_tx = Some(tx);
+    guard.connected_host = Some(target.clone());
+    guard.last_action_label = format!("Connected to {target}");
     Ok(snapshot(&guard))
 }

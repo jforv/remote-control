@@ -1,9 +1,14 @@
 use crate::renderer::OverlayFrameSnapshot;
-use rc_algorithms::{decimate_rdp, OneEuroFilter2D, Point2D, RingBuffer};
+use rc_algorithms::{catmull_rom_chain, decimate_rdp, OneEuroFilter2D, Point2D, RingBuffer};
 use rc_protocol::{OverlayMode, PointerDatagram, PointerMode};
 use serde::{Deserialize, Serialize};
 
+pub const MAX_COMMITTED_STROKES: usize = 128;
+pub const MAX_ACTIVE_STROKE_POINTS: usize = 2048;
+pub const SPLINE_SUBDIVISIONS: usize = 6;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TrailPoint {
     pub x: f32,
     pub y: f32,
@@ -103,15 +108,30 @@ impl OverlayScene {
             PointerMode::InkMove => {
                 self.mode = OverlayMode::Ink;
                 self.active_stroke.push(pt);
+                if self.active_stroke.len() >= MAX_ACTIVE_STROKE_POINTS {
+                    let decimated = decimate_rdp(&self.active_stroke, 0.0025);
+                    if decimated.len() >= MAX_ACTIVE_STROKE_POINTS {
+                        let keep_from = decimated.len() - (MAX_ACTIVE_STROKE_POINTS / 2);
+                        self.active_stroke = decimated[keep_from..].to_vec();
+                    } else {
+                        self.active_stroke = decimated;
+                    }
+                }
             }
             PointerMode::InkUp => {
                 if !self.active_stroke.is_empty() {
                     let compressed = decimate_rdp(&self.active_stroke, 0.0025);
+                    if self.committed_strokes.len() >= MAX_COMMITTED_STROKES {
+                        self.committed_strokes.remove(0);
+                    }
                     self.committed_strokes.push(compressed);
                     self.active_stroke.clear();
                 }
             }
-            PointerMode::Hover => {}
+            PointerMode::Hover => {
+                self.pointer = None;
+                self.trail.clear();
+            }
         }
     }
 
@@ -121,8 +141,12 @@ impl OverlayScene {
             pointer: self.pointer,
             spotlight_radius: self.spotlight_radius,
             trail: self.trail.iter().copied().collect(),
-            committed_strokes: self.committed_strokes.clone(),
-            active_stroke: self.active_stroke.clone(),
+            committed_strokes: self
+                .committed_strokes
+                .iter()
+                .map(|stroke| catmull_rom_chain(stroke, SPLINE_SUBDIVISIONS))
+                .collect(),
+            active_stroke: catmull_rom_chain(&self.active_stroke, SPLINE_SUBDIVISIONS),
         }
     }
 }
@@ -169,8 +193,74 @@ mod tests {
         }
         assert_eq!(scene.snapshot().committed_strokes.len(), 1);
         scene.undo_stroke();
-        assert_eq!(scene.snapshot().committed_strokes.len(), 0);
+        assert_eq!(
+            scene.snapshot().committed_strokes,
+            Vec::<Vec<Point2D>>::new()
+        );
         scene.clear_strokes();
         assert_eq!(scene.snapshot().active_stroke, Vec::new());
+    }
+
+    #[test]
+    fn bounded_memory_under_60_minute_simulation() {
+        let mut scene = OverlayScene::new();
+        for i in 0..500u32 {
+            let t = i as f32 / 500.0;
+            scene.apply_datagram(&PointerDatagram {
+                seq: u64::from(i) + 1,
+                timestamp_us: i * 8_333,
+                x_norm: t,
+                y_norm: (t * std::f32::consts::TAU).sin().mul_add(0.25, 0.5),
+                mode: PointerMode::Laser,
+                pressure: 255,
+            });
+        }
+        assert!(scene.snapshot().trail.len() <= 32);
+
+        let mut seq = 1_000u64;
+        for s in 0..200u32 {
+            let y = ((s % 10) as f32) * 0.08 + 0.1;
+            for (step, mode) in [
+                PointerMode::InkDown,
+                PointerMode::InkMove,
+                PointerMode::InkMove,
+                PointerMode::InkUp,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                seq += 1;
+                scene.apply_datagram(&PointerDatagram {
+                    seq,
+                    timestamp_us: (seq as u32) * 8_333,
+                    x_norm: (step as f32) * 0.2 + 0.1,
+                    y_norm: y + if step == 1 { 0.05 } else { 0.0 },
+                    mode,
+                    pressure: 220,
+                });
+            }
+        }
+
+        let snap = scene.snapshot();
+        assert!(snap.committed_strokes.len() <= MAX_COMMITTED_STROKES);
+        assert!(snap.committed_strokes[0].len() > 3);
+    }
+
+    #[test]
+    fn snapshot_serializes_to_camel_case_json() {
+        let mut scene = OverlayScene::new();
+        scene.apply_datagram(&PointerDatagram {
+            seq: 1,
+            timestamp_us: 8_333,
+            x_norm: 0.5,
+            y_norm: 0.5,
+            mode: PointerMode::Laser,
+            pressure: 255,
+        });
+        let json = serde_json::to_string(&scene.snapshot()).expect("serialize snapshot");
+        assert!(json.contains("\"spotlightRadius\""));
+        assert!(json.contains("\"timestampUs\""));
+        assert!(json.contains("\"committedStrokes\""));
+        assert!(json.contains("\"activeStroke\""));
     }
 }
