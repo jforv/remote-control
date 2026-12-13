@@ -5,6 +5,7 @@ import type {
   GestureKind,
   InteractionMode,
   ParsedPairingUriDto,
+  PointerMode,
   RadialTool,
 } from "@slidedeck/shared-types";
 
@@ -17,6 +18,8 @@ export interface IRemoteClientService {
   dispatchGesture(trigger: string): Promise<ControllerStatusDto>;
   parseQrPairingUri(uri: string): Promise<ParsedPairingUriDto>;
   getDiscoveredHosts(): Promise<DiscoveredHostDto[]>;
+  sendPointerSample(xNorm: number, yNorm: number, mode: PointerMode, pressure?: number): Promise<void>;
+  connectHost(addr: string, port: number, pinCode: string, deviceName?: string): Promise<ControllerStatusDto>;
 }
 
 export class TauriRemoteClientService implements IRemoteClientService {
@@ -58,5 +61,33 @@ export class TauriRemoteClientService implements IRemoteClientService {
 
   async getDiscoveredHosts(): Promise<DiscoveredHostDto[]> {
     return this.invoke<DiscoveredHostDto[]>("get_discovered_hosts");
+  }
+
+  async sendPointerSample(
+    xNorm: number,
+    yNorm: number,
+    mode: PointerMode,
+    pressure?: number,
+  ): Promise<void> {
+    return this.invoke<void>("send_pointer_sample", {
+      xNorm,
+      yNorm,
+      mode,
+      pressure,
+    });
+  }
+
+  async connectHost(
+    addr: string,
+    port: number,
+    pinCode: string,
+    deviceName?: string,
+  ): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("connect_host", {
+      addr,
+      port,
+      pinCode,
+      deviceName,
+    });
   }
 }

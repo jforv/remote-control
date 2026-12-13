@@ -48,6 +48,7 @@ export const App: React.FC = () => {
       { gesture: "SwipeRight", command: "PrevSlide" },
       { gesture: "TwoFingerTap", command: "ToggleBlank" },
     ],
+    connectedHost: null,
   });
   const [laserCoords, setLaserCoords] = useState<{ x: number; y: number } | null>(null);
   const [pairDrawerOpen, setPairDrawerOpen] = useState(false);
@@ -91,7 +92,10 @@ export const App: React.FC = () => {
           gap: "8px",
         }}
       >
-        <ConnectionBadge state="Connected" label="Stage Mode" />
+        <ConnectionBadge
+          state={status.connectedHost ? "Connected" : "Idle"}
+          label={status.connectedHost ? `Stage · ${status.connectedHost}` : "Stage Mode"}
+        />
         <div style={{ display: "flex", gap: "6px" }}>
           {MODES.map((mode) => (
             <StageButton
@@ -214,8 +218,25 @@ export const App: React.FC = () => {
           </div>
           {pairError && <div style={{ color: "#fca5a5", fontSize: "12px" }}>{pairError}</div>}
           {parsedPair && (
-            <div style={{ fontSize: "12px", color: "var(--accent-connected)", fontFamily: "var(--font-mono)" }}>
-              Ready: {parsedPair.addr}:{parsedPair.port} · PIN {parsedPair.pinCode} · FP {parsedPair.pubkeyFingerprint}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <div style={{ fontSize: "12px", color: "var(--accent-connected)", fontFamily: "var(--font-mono)" }}>
+                Ready: {parsedPair.addr}:{parsedPair.port} · PIN {parsedPair.pinCode} · FP {parsedPair.pubkeyFingerprint}
+              </div>
+              <StageButton
+                variant="primary"
+                onClick={() =>
+                  client
+                    .connectHost(parsedPair.addr, parsedPair.port, parsedPair.pinCode)
+                    .then((next) => {
+                      setStatus(next);
+                      setPairDrawerOpen(false);
+                    })
+                    .catch((err) => setPairError(String(err)))
+                }
+                style={{ minHeight: "34px", padding: "0 12px", fontSize: "12px" }}
+              >
+                Connect
+              </StageButton>
             </div>
           )}
           {hosts.length > 0 && (
@@ -229,11 +250,26 @@ export const App: React.FC = () => {
       <main style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         <GestureCanvas
           enabled={enableGestures}
+          activeTool={status.activeTool}
+          pointerEnabled={
+            enableGestures ||
+            status.activeTool === "Laser" ||
+            status.activeTool === "Spotlight" ||
+            status.activeTool === "Ink"
+          }
           onSwipeLeft={() => gestures.onSwipeNext().then(setStatus)}
           onSwipeRight={() => gestures.onSwipePrev().then(setStatus)}
           onTwoFingerTap={() => gestures.onTwoFingerBlank().then(setStatus)}
           onLaserMove={(x, y) => setLaserCoords({ x, y })}
           onLaserEnd={() => setLaserCoords(null)}
+          onPointerSample={(x, y, mode, pressure) => {
+            if (mode === "Hover" || mode === "InkUp") {
+              setLaserCoords(null);
+            } else {
+              setLaserCoords({ x, y });
+            }
+            client.sendPointerSample(x, y, mode, pressure).catch(() => {});
+          }}
         >
           <div
             style={{

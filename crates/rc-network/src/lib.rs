@@ -12,5 +12,7 @@ pub use ports::{
     DiscoveryBrowser, NetworkError, SessionAuditSink,
 };
 pub use session::{SessionState, SessionStateMachine};
-pub use transport::{LanHostServer, LanHostSession, LanMobileSession};
+pub use transport::{
+    LanHostControlChannel, LanHostPointerChannel, LanHostServer, LanHostSession, LanMobileSession,
+};
 pub use trust_store::{InMemoryTrustStore, JsonFileTrustStore, TrustedDevice, TrustedDeviceStore};

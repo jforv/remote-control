@@ -22,6 +22,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true, features = ["macos-private-api"] }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

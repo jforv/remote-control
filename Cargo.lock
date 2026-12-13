@@ -3097,6 +3097,7 @@ dependencies = [
  "rc-algorithms",
  "rc-protocol",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3580,6 +3581,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -3596,6 +3598,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-volume-keys",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

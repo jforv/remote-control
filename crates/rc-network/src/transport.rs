@@ -174,6 +174,71 @@ impl LanHostServer {
     }
 }
 
+/// Split control channel for receiving encrypted commands and sending host events over `TCP`.
+pub struct LanHostControlChannel {
+    stream: TcpStream,
+    stream_cipher: ChaCha20Poly1305Cipher,
+    fsm: Arc<std::sync::Mutex<SessionStateMachine>>,
+    tx_seq: u64,
+}
+
+impl LanHostControlChannel {
+    pub async fn recv_command(&mut self, now_micros: u64) -> Result<ControlCommand, NetworkError> {
+        let (seq, pt) = recv_encrypted_frame(&mut self.stream, &self.stream_cipher).await?;
+        let env = {
+            let mut fsm = self
+                .fsm
+                .lock()
+                .map_err(|_| NetworkError::Io(std::io::Error::other("session lock poisoned")))?;
+            fsm.accept_control_bytes(seq, &pt, now_micros)?
+        };
+        match env {
+            ControlEnvelope::Command { command, .. } => Ok(command),
+            ControlEnvelope::Event { .. } => Err(NetworkError::Protocol(
+                rc_protocol::ProtocolError::Codec("expected command envelope".to_string()),
+            )),
+        }
+    }
+
+    pub async fn send_event(&mut self, event: HostEvent) -> Result<(), NetworkError> {
+        let seq = self.tx_seq;
+        self.tx_seq += 1;
+        let env = ControlEnvelope::Event { seq, event };
+        let encoded = encode_control_envelope(&env)?;
+        send_encrypted_frame(&mut self.stream, &self.stream_cipher, seq, &encoded).await
+    }
+}
+
+/// Split high-rate pointer datagram channel for receiving encrypted 120 Hz `UDP` datagrams.
+pub struct LanHostPointerChannel {
+    udp: Arc<UdpSocket>,
+    fsm: Arc<std::sync::Mutex<SessionStateMachine>>,
+}
+
+impl LanHostPointerChannel {
+    pub async fn recv_pointer_datagram(
+        &mut self,
+        now_micros: u64,
+    ) -> Result<PointerDatagram, NetworkError> {
+        let mut buf = [0u8; 256];
+        let (len, _) = self.udp.recv_from(&mut buf).await?;
+        if len < 8 {
+            return Err(NetworkError::Protocol(
+                rc_protocol::ProtocolError::Truncated {
+                    expected: 8,
+                    actual: len,
+                },
+            ));
+        }
+        let seq = u64::from_be_bytes(buf[0..8].try_into().unwrap_or([0; 8]));
+        let mut fsm = self
+            .fsm
+            .lock()
+            .map_err(|_| NetworkError::Io(std::io::Error::other("session lock poisoned")))?;
+        fsm.accept_pointer_datagram(&buf[8..len], seq, now_micros)
+    }
+}
+
 /// Authenticated encrypted host session over `TCP` + `UDP`.
 pub struct LanHostSession {
     stream: TcpStream,
@@ -184,6 +249,20 @@ pub struct LanHostSession {
 }
 
 impl LanHostSession {
+    /// Splits the host session into independent `TCP` control and `UDP` pointer channels.
+    pub fn into_split(self) -> (LanHostControlChannel, LanHostPointerChannel) {
+        let fsm = Arc::new(std::sync::Mutex::new(self.fsm));
+        (
+            LanHostControlChannel {
+                stream: self.stream,
+                stream_cipher: self.stream_cipher,
+                fsm: Arc::clone(&fsm),
+                tx_seq: self.tx_seq,
+            },
+            LanHostPointerChannel { udp: self.udp, fsm },
+        )
+    }
+
     pub async fn recv_command(&mut self, now_micros: u64) -> Result<ControlCommand, NetworkError> {
         let (seq, pt) = recv_encrypted_frame(&mut self.stream, &self.stream_cipher).await?;
         let env = self.fsm.accept_control_bytes(seq, &pt, now_micros)?;
@@ -388,5 +467,67 @@ mod tests {
             .err()
             .expect("must reject revoked device");
         assert!(matches!(err, NetworkError::SessionRevoked));
+    }
+
+    #[tokio::test]
+    async fn stream_120hz_pointer_datagrams_under_20ms_p95() {
+        let server = LanHostServer::bind("127.0.0.1:0").await.expect("bind");
+        let addr = server.local_addr();
+        let trust_store = InMemoryTrustStore::new();
+        let pairing = PairingSession::create("Host-PC", "127.0.0.1", addr.port(), 1_000, 120);
+        let pin = pairing.bundle().pin_code.clone();
+
+        let client_task = tokio::spawn(async move {
+            LanMobileSession::connect_and_pair(addr, pin, "mobile-120hz", "Stage Phone")
+                .await
+                .expect("client pair")
+        });
+
+        let host_session = server
+            .accept_and_pair(pairing, &trust_store, 1_010)
+            .await
+            .expect("host accept");
+        let mut mobile = client_task.await.expect("client join");
+        let (_ctrl, mut ptr) = host_session.into_split();
+
+        let total = 120usize;
+        let mut latencies_us = Vec::with_capacity(total);
+
+        for i in 0..total {
+            let mode = match i {
+                0..=39 => PointerMode::Laser,
+                40..=79 => PointerMode::Spotlight,
+                80 => PointerMode::InkDown,
+                81..=118 => PointerMode::InkMove,
+                _ => PointerMode::InkUp,
+            };
+            let t0 = std::time::Instant::now();
+            mobile
+                .send_pointer_datagram(PointerDatagram {
+                    seq: 0,
+                    timestamp_us: (i as u32) * 8_333,
+                    x_norm: (i as f32) / total as f32,
+                    y_norm: 0.5,
+                    mode,
+                    pressure: 255,
+                })
+                .await
+                .expect("send datagram");
+
+            let dg = ptr
+                .recv_pointer_datagram((i as u64 + 1) * 8_333)
+                .await
+                .expect("recv datagram");
+            latencies_us.push(t0.elapsed().as_micros());
+            assert_eq!(dg.mode, mode);
+        }
+
+        latencies_us.sort_unstable();
+        let p95_idx = ((total as f64) * 0.95).ceil() as usize - 1;
+        let p95_us = latencies_us[p95_idx];
+        assert!(
+            p95_us < 20_000,
+            "expected < 20 ms p95 localhost datagram latency, got {p95_us} us"
+        );
     }
 }

@@ -9,5 +9,8 @@ rc-algorithms = { path = "../rc-algorithms" }
 rc-protocol = { path = "../rc-protocol" }
 serde = { workspace = true }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

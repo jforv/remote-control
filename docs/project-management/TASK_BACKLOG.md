@@ -32,11 +32,11 @@
   - *AC:* User can switch `Hybrid` / `FAB Only` / `Gestures Only` and remap swipes with immediate effect.
 
 ## Epic 4: Click-Through Laser, Ink & Spotlight Overlay
-- [ ] **Task 4.1:** Configure Desktop `overlay` window with OS click-through (`set_ignore_cursor_events(true)`), multi-monitor bounds selector, and `always_on_top`.
+- [x] **Task 4.1:** Configure Desktop `overlay` window with OS click-through (`set_ignore_cursor_events(true)`), multi-monitor bounds selector, and `always_on_top`.
   - *AC:* Mouse clicks pass straight through to underlying presentation app on macOS and Windows.
-- [ ] **Task 4.2:** Stream 120 Hz `PointerDatagram` from Mobile `GestureCanvas` / `FloatingMultiToolFab` to Desktop `OverlayScene`.
+- [x] **Task 4.2:** Stream 120 Hz `PointerDatagram` from Mobile `GestureCanvas` / `FloatingMultiToolFab` to Desktop `OverlayScene`.
   - *AC:* End-to-end laser motion-to-photon latency measures `< 20 ms` p95.
-- [ ] **Task 4.3:** Render fading laser trail (`RingBuffer<TrailPoint, 32>`), spotlight dim mask, and Catmull–Rom ink strokes on `overlay.tsx`.
+- [x] **Task 4.3:** Render fading laser trail (`RingBuffer<TrailPoint, 32>`), spotlight dim mask, and Catmull–Rom ink strokes on `overlay.tsx`.
   - *AC:* Smooth 60–120 fps rendering with zero memory growth over a 60-minute talk.
 
 ## Epic 5: Native PowerPoint & Keynote Integration

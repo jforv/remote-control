@@ -26,6 +26,8 @@
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,
+        "focus": false,
+        "shadow": false,
         "skipTaskbar": true,
         "visible": false
       }
