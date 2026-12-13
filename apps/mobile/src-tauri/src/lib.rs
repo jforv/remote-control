@@ -22,6 +22,10 @@ pub fn run() {
             commands::get_discovered_hosts,
             commands::send_pointer_sample,
             commands::connect_host,
+            commands::start_timer,
+            commands::pause_timer,
+            commands::reset_timer,
+            commands::set_timer_target,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SlideDeck Mobile Controller");

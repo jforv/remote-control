@@ -9,6 +9,7 @@ import type {
 } from "@slidedeck/shared-types";
 import {
   ConnectionBadge,
+  evaluateTimerStatus,
   FloatingMultiToolFab,
   GestureCanvas,
   StageButton,
@@ -49,7 +50,25 @@ export const App: React.FC = () => {
       { gesture: "TwoFingerTap", command: "ToggleBlank" },
     ],
     connectedHost: null,
+    slideState: {
+      appName: "Waiting for Host",
+      currentSlide: 1,
+      totalSlides: 1,
+      isPresenting: false,
+      blankMode: null,
+      overlayMode: "Hidden",
+    },
+    speakerNotes:
+      "Swipe left/right for slides, long-press + drag for instant laser, or use the Floating Multi-Tool FAB & hardware volume buttons.",
+    currentPreviewDataUrl: null,
+    timer: {
+      running: false,
+      elapsedSecs: 0,
+      targetSecs: 900,
+    },
   });
+  const [stageTab, setStageTab] = useState<"notes" | "preview" | "split">("split");
+  const [elapsedTick, setElapsedTick] = useState(0);
   const [laserCoords, setLaserCoords] = useState<{ x: number; y: number } | null>(null);
   const [pairDrawerOpen, setPairDrawerOpen] = useState(false);
   const [gesturesDrawerOpen, setGesturesDrawerOpen] = useState(false);
@@ -60,7 +79,30 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     client.getStatus().then(setStatus).catch(() => {});
+    let unlisten: (() => void) | undefined;
+    import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<ControllerStatusDto>("controller-status", (e) => {
+          setStatus(e.payload);
+        }),
+      )
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
   }, []);
+
+  useEffect(() => {
+    setElapsedTick(status.timer.elapsedSecs);
+    if (!status.timer.running) return;
+    const id = setInterval(() => {
+      setElapsedTick((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [status.timer.running, status.timer.elapsedSecs]);
 
   const refreshHosts = () => {
     client.getDiscoveredHosts().then(setHosts).catch(() => {});
@@ -79,6 +121,13 @@ export const App: React.FC = () => {
 
   const showFab = status.interactionMode !== "GestureOnly";
   const enableGestures = status.interactionMode !== "FabOnly";
+  const timerEval = evaluateTimerStatus(elapsedTick, status.timer.targetSecs);
+  const timerColor =
+    timerEval.severity === "overtime"
+      ? "#f87171"
+      : timerEval.severity === "warning"
+        ? "#facc15"
+        : "var(--accent-connected)";
 
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "var(--bg-stage)" }}>
@@ -274,25 +323,119 @@ export const App: React.FC = () => {
           <div
             style={{
               height: "100%",
-              padding: "20px",
+              padding: "16px",
               display: "flex",
               flexDirection: "column",
+              gap: "12px",
               justifyContent: "space-between",
             }}
           >
             <section
               style={{
-                padding: "16px",
+                padding: "10px 14px",
                 borderRadius: "12px",
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border-subtle)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "8px",
+                flexWrap: "wrap",
               }}
             >
-              <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>Speaker Notes</div>
-              <p style={{ margin: "8px 0 0", lineHeight: 1.5, fontSize: "15px" }}>
-                Swipe left/right for slides, long-press + drag for instant laser, or use the
-                Floating Multi-Tool FAB & hardware volume buttons.
-              </p>
+              <div>
+                <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                  {status.slideState.appName} · Slide {status.slideState.currentSlide} / {status.slideState.totalSlides}
+                </div>
+                <div style={{ fontFamily: "var(--font-mono)", fontSize: "16px", fontWeight: 700, color: timerColor }}>
+                  {timerEval.elapsedLabel} <span style={{ fontSize: "12px", opacity: 0.8 }}>({timerEval.remainingLabel})</span>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <StageButton
+                  variant={status.timer.running ? "secondary" : "primary"}
+                  onClick={() =>
+                    (status.timer.running ? client.pauseTimer() : client.startTimer()).then(setStatus)
+                  }
+                  style={{ minHeight: "32px", padding: "0 10px", fontSize: "12px" }}
+                >
+                  {status.timer.running ? "Pause" : "Start"}
+                </StageButton>
+                <StageButton
+                  variant="secondary"
+                  onClick={() => client.resetTimer().then(setStatus)}
+                  style={{ minHeight: "32px", padding: "0 10px", fontSize: "12px" }}
+                >
+                  Reset
+                </StageButton>
+              </div>
+            </section>
+
+            <section
+              style={{
+                flex: 1,
+                minHeight: 0,
+                padding: "14px",
+                borderRadius: "12px",
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>Stage Mode</span>
+                <div style={{ display: "flex", gap: "4px" }}>
+                  {(["split", "notes", "preview"] as const).map((tab) => (
+                    <StageButton
+                      key={tab}
+                      variant={stageTab === tab ? "primary" : "secondary"}
+                      onClick={() => setStageTab(tab)}
+                      style={{ minHeight: "28px", padding: "0 8px", fontSize: "11px", textTransform: "uppercase" }}
+                    >
+                      {tab}
+                    </StageButton>
+                  ))}
+                </div>
+              </div>
+
+              {(stageTab === "preview" || stageTab === "split") && (
+                <div
+                  style={{
+                    borderRadius: "8px",
+                    border: "1px solid var(--border-subtle)",
+                    background: "var(--bg-stage)",
+                    minHeight: "110px",
+                    maxHeight: stageTab === "split" ? "150px" : "260px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                  }}
+                >
+                  {status.currentPreviewDataUrl ? (
+                    <img
+                      src={status.currentPreviewDataUrl}
+                      alt={`Slide ${status.slideState.currentSlide} preview`}
+                      style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                      Slide {status.slideState.currentSlide} preview cached on first sync
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {(stageTab === "notes" || stageTab === "split") && (
+                <div style={{ overflowY: "auto", flex: 1 }}>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                    Speaker Notes
+                  </div>
+                  <p style={{ margin: 0, lineHeight: 1.5, fontSize: "14px" }}>{status.speakerNotes}</p>
+                </div>
+              )}
             </section>
 
             <div

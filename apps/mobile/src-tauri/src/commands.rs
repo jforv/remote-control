@@ -6,12 +6,13 @@ use rc_algorithms::{GestureKind, GestureTrigger, MappedAction, RadialTool, Volum
 use rc_crypto::parse_pairing_uri;
 use rc_network::{DiscoveryBrowser, LanMobileSession};
 use rc_protocol::{
-    BlankMode, ControlCommand, InteractionMode, OverlayMode, PointerDatagram, PointerMode,
+    BlankMode, ControlCommand, HostEvent, InteractionMode, OverlayMode, PointerDatagram,
+    PointerMode,
 };
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_volume_keys::{HapticPattern, VolumeKeysExt};
 use thiserror::Error;
 
@@ -40,14 +41,33 @@ impl Serialize for MobileAppError {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GestureBindingDto {
     pub gesture: GestureKind,
     pub command: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideStateDto {
+    pub app_name: String,
+    pub current_slide: u16,
+    pub total_slides: u16,
+    pub is_presenting: bool,
+    pub blank_mode: Option<BlankMode>,
+    pub overlay_mode: OverlayMode,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationTimerDto {
+    pub running: bool,
+    pub elapsed_secs: u64,
+    pub target_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ControllerStatusDto {
     pub interaction_mode: InteractionMode,
@@ -57,6 +77,10 @@ pub struct ControllerStatusDto {
     pub last_action_label: String,
     pub gesture_bindings: Vec<GestureBindingDto>,
     pub connected_host: Option<String>,
+    pub slide_state: SlideStateDto,
+    pub speaker_notes: String,
+    pub current_preview_data_url: Option<String>,
+    pub timer: PresentationTimerDto,
 }
 
 fn command_name(cmd: &ControlCommand) -> String {
@@ -96,6 +120,21 @@ fn snapshot(guard: &MobileControllerState) -> ControllerStatusDto {
         last_action_label: guard.last_action_label.clone(),
         gesture_bindings,
         connected_host: guard.connected_host.clone(),
+        slide_state: SlideStateDto {
+            app_name: guard.slide_state.app_name.clone(),
+            current_slide: guard.slide_state.current_slide,
+            total_slides: guard.slide_state.total_slides,
+            is_presenting: guard.slide_state.is_presenting,
+            blank_mode: guard.slide_state.blank_mode,
+            overlay_mode: guard.slide_state.overlay_mode,
+        },
+        speaker_notes: guard.speaker_notes.clone(),
+        current_preview_data_url: guard.current_preview_data_url(),
+        timer: PresentationTimerDto {
+            running: guard.timer_started_at.is_some(),
+            elapsed_secs: guard.timer_elapsed_secs(),
+            target_secs: guard.timer_target_secs,
+        },
     }
 }
 
@@ -357,6 +396,7 @@ pub async fn connect_host(
     port: u16,
     pin_code: String,
     device_name: Option<String>,
+    app: tauri::AppHandle,
     state: State<'_, Mutex<MobileControllerState>>,
 ) -> Result<ControllerStatusDto, MobileAppError> {
     let target = format!("{addr}:{port}");
@@ -364,18 +404,57 @@ pub async fn connect_host(
         .parse()
         .map_err(|_| MobileAppError::InvalidAddress(target.clone()))?;
     let name = device_name.unwrap_or_else(|| "SlideDeck Mobile".to_string());
-    let mut session =
+    let session =
         LanMobileSession::connect_and_pair(socket_addr, pin_code, "mobile-stage", name).await?;
 
+    let (mut ctrl_tx, mut ctrl_rx, mut ptr_tx) = session.into_split();
     let (tx, mut rx) = tokio::sync::mpsc::channel::<MobileOutbound>(64);
     tauri::async_runtime::spawn(async move {
         while let Some(item) = rx.recv().await {
             let res = match item {
-                MobileOutbound::Command(cmd) => session.send_command(cmd).await,
-                MobileOutbound::Pointer(dg) => session.send_pointer_datagram(dg).await,
+                MobileOutbound::Command(cmd) => ctrl_tx.send_command(cmd).await,
+                MobileOutbound::Pointer(dg) => ptr_tx.send_pointer_datagram(dg).await,
             };
             if res.is_err() {
                 break;
+            }
+        }
+    });
+
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Ok(event) = ctrl_rx.recv_event().await {
+            let status_opt = {
+                let state_ref = app_handle.state::<Mutex<MobileControllerState>>();
+                let Ok(mut guard) = state_ref.lock() else {
+                    break;
+                };
+                match event {
+                    HostEvent::SlideStateChanged(slide) => {
+                        guard.overlay_mode = slide.overlay_mode;
+                        guard.slide_state = slide;
+                    }
+                    HostEvent::SpeakerNotesUpdated { notes, .. } => {
+                        guard.speaker_notes = notes;
+                    }
+                    HostEvent::SlidePreviewUpdated {
+                        slide_index,
+                        png_bytes,
+                        ..
+                    } => {
+                        guard.cache_preview(slide_index, &png_bytes);
+                    }
+                    HostEvent::SessionRevoked => {
+                        guard.connected_host = None;
+                        guard.outbound_tx = None;
+                        guard.last_action_label = "Session revoked by Host".to_string();
+                    }
+                    HostEvent::Pong(_) => {}
+                }
+                Some(snapshot(&guard))
+            };
+            if let Some(status) = status_opt {
+                let _ = app_handle.emit("controller-status", status);
             }
         }
     });
@@ -384,5 +463,42 @@ pub async fn connect_host(
     guard.outbound_tx = Some(tx);
     guard.connected_host = Some(target.clone());
     guard.last_action_label = format!("Connected to {target}");
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn start_timer(
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.start_timer();
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn pause_timer(
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.pause_timer();
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn reset_timer(
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.reset_timer();
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn set_timer_target(
+    target_secs: u64,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.timer_target_secs = target_secs.max(60);
     Ok(snapshot(&guard))
 }

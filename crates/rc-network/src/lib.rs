@@ -13,6 +13,7 @@ pub use ports::{
 };
 pub use session::{SessionState, SessionStateMachine};
 pub use transport::{
-    LanHostControlChannel, LanHostPointerChannel, LanHostServer, LanHostSession, LanMobileSession,
+    LanHostControlChannel, LanHostPointerChannel, LanHostServer, LanHostSession,
+    LanMobileControlRx, LanMobileControlTx, LanMobilePointerTx, LanMobileSession,
 };
 pub use trust_store::{InMemoryTrustStore, JsonFileTrustStore, TrustedDevice, TrustedDeviceStore};

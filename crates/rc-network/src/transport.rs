@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use x25519_dalek::{EphemeralSecret, PublicKey};
 
@@ -302,6 +303,66 @@ impl LanHostSession {
     }
 }
 
+/// Split mobile control sender over `TCP`.
+pub struct LanMobileControlTx {
+    writer: OwnedWriteHalf,
+    cipher: Arc<ChaCha20Poly1305Cipher>,
+    tx_ctrl_seq: u64,
+}
+
+impl LanMobileControlTx {
+    pub async fn send_command(&mut self, command: ControlCommand) -> Result<(), NetworkError> {
+        let seq = self.tx_ctrl_seq;
+        self.tx_ctrl_seq += 1;
+        let env = ControlEnvelope::Command { seq, command };
+        let encoded = encode_control_envelope(&env)?;
+        send_encrypted_frame(&mut self.writer, self.cipher.as_ref(), seq, &encoded).await
+    }
+}
+
+/// Split mobile event receiver over `TCP`.
+pub struct LanMobileControlRx {
+    reader: OwnedReadHalf,
+    cipher: Arc<ChaCha20Poly1305Cipher>,
+}
+
+impl LanMobileControlRx {
+    pub async fn recv_event(&mut self) -> Result<HostEvent, NetworkError> {
+        let (_seq, pt) = recv_encrypted_frame(&mut self.reader, self.cipher.as_ref()).await?;
+        match decode_control_envelope(&pt)? {
+            ControlEnvelope::Event { event, .. } => Ok(event),
+            ControlEnvelope::Command { .. } => Err(NetworkError::Protocol(
+                rc_protocol::ProtocolError::Codec("expected event envelope".to_string()),
+            )),
+        }
+    }
+}
+
+/// Split mobile 120 Hz pointer datagram sender over `UDP`.
+pub struct LanMobilePointerTx {
+    udp: UdpSocket,
+    cipher: Arc<ChaCha20Poly1305Cipher>,
+    tx_ptr_seq: u64,
+}
+
+impl LanMobilePointerTx {
+    pub async fn send_pointer_datagram(
+        &mut self,
+        mut dg: PointerDatagram,
+    ) -> Result<(), NetworkError> {
+        let seq = self.tx_ptr_seq;
+        self.tx_ptr_seq += 1;
+        dg.seq = seq;
+        let aad = pointer_aad(seq);
+        let ct = self.cipher.seal(seq, &aad, &dg.encode_fixed())?;
+        let mut pkt = Vec::with_capacity(8 + ct.len());
+        pkt.extend_from_slice(&seq.to_be_bytes());
+        pkt.extend_from_slice(&ct);
+        self.udp.send(&pkt).await?;
+        Ok(())
+    }
+}
+
 /// Authenticated encrypted mobile client over `TCP` + `UDP`.
 pub struct LanMobileSession {
     stream: TcpStream,
@@ -312,6 +373,28 @@ pub struct LanMobileSession {
 }
 
 impl LanMobileSession {
+    /// Splits the mobile session into full-duplex `TCP` control TX/RX and `UDP` pointer TX channels.
+    pub fn into_split(self) -> (LanMobileControlTx, LanMobileControlRx, LanMobilePointerTx) {
+        let (reader, writer) = self.stream.into_split();
+        let cipher = Arc::new(self.cipher);
+        (
+            LanMobileControlTx {
+                writer,
+                cipher: Arc::clone(&cipher),
+                tx_ctrl_seq: self.tx_ctrl_seq,
+            },
+            LanMobileControlRx {
+                reader,
+                cipher: Arc::clone(&cipher),
+            },
+            LanMobilePointerTx {
+                udp: self.udp,
+                cipher,
+                tx_ptr_seq: self.tx_ptr_seq,
+            },
+        )
+    }
+
     pub async fn connect_and_pair(
         host_addr: SocketAddr,
         pin_code: impl Into<String>,
@@ -529,5 +612,74 @@ mod tests {
             p95_us < 20_000,
             "expected < 20 ms p95 localhost datagram latency, got {p95_us} us"
         );
+    }
+
+    #[tokio::test]
+    async fn encrypted_slide_state_notes_and_preview_sync_under_50ms() {
+        use rc_protocol::{OverlayMode, SlideState};
+
+        let server = LanHostServer::bind("127.0.0.1:0").await.expect("bind");
+        let addr = server.local_addr();
+        let trust_store = InMemoryTrustStore::new();
+        let pairing = PairingSession::create("Host-PC", "127.0.0.1", addr.port(), 1_000, 120);
+        let pin = pairing.bundle().pin_code.clone();
+
+        let client_task = tokio::spawn(async move {
+            LanMobileSession::connect_and_pair(addr, pin, "mobile-sync", "Stage Tablet")
+                .await
+                .expect("client pair")
+        });
+
+        let host_session = server
+            .accept_and_pair(pairing, &trust_store, 1_010)
+            .await
+            .expect("host accept");
+        let mobile_session = client_task.await.expect("client join");
+
+        let (mut host_ctrl, _host_ptr) = host_session.into_split();
+        let (mut mob_tx, mut mob_rx, _mob_ptr) = mobile_session.into_split();
+
+        mob_tx
+            .send_command(ControlCommand::NextSlide)
+            .await
+            .expect("send cmd");
+        let cmd = host_ctrl.recv_command(1_000).await.expect("recv cmd");
+        assert_eq!(cmd, ControlCommand::NextSlide);
+
+        let sync_events = vec![
+            HostEvent::SlideStateChanged(SlideState {
+                app_name: "Apple Keynote".to_string(),
+                current_slide: 2,
+                total_slides: 15,
+                is_presenting: true,
+                blank_mode: None,
+                overlay_mode: OverlayMode::Hidden,
+            }),
+            HostEvent::SpeakerNotesUpdated {
+                slide_index: 2,
+                notes: "Highlight 20 ms p95 latency".to_string(),
+            },
+            HostEvent::SlidePreviewUpdated {
+                slide_index: 2,
+                blake3_hash: [7u8; 32],
+                png_bytes: vec![0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4],
+            },
+        ];
+
+        let t0 = std::time::Instant::now();
+        for ev in &sync_events {
+            host_ctrl.send_event(ev.clone()).await.expect("send event");
+        }
+
+        let mut received = Vec::with_capacity(sync_events.len());
+        for _ in 0..sync_events.len() {
+            received.push(mob_rx.recv_event().await.expect("recv event"));
+        }
+        let elapsed_ms = t0.elapsed().as_millis();
+        assert!(
+            elapsed_ms < 50,
+            "expected < 50 ms sync, got {elapsed_ms} ms"
+        );
+        assert_eq!(received, sync_events);
     }
 }
