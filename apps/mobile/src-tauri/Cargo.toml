@@ -19,6 +19,7 @@ rc-protocol = { path = "../../../crates/rc-protocol" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true }
+tauri-plugin-volume-keys = { path = "../../../crates/tauri-plugin-volume-keys" }
 thiserror = { workspace = true }
 
 [lints]

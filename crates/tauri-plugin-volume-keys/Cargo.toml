@@ -1,0 +1,17 @@
+[package]
+name = "tauri-plugin-volume-keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rc-algorithms = { path = "../rc-algorithms" }
+serde = { workspace = true }
+tauri = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,6 +1,8 @@
 import type {
+  ControlCommandName,
   ControllerStatusDto,
   DiscoveredHostDto,
+  GestureKind,
   InteractionMode,
   ParsedPairingUriDto,
   RadialTool,
@@ -10,6 +12,7 @@ export interface IRemoteClientService {
   getStatus(): Promise<ControllerStatusDto>;
   setInteractionMode(mode: InteractionMode): Promise<ControllerStatusDto>;
   setVolumeNavEnabled(enabled: boolean): Promise<ControllerStatusDto>;
+  setGestureBinding(gesture: GestureKind, command: ControlCommandName): Promise<ControllerStatusDto>;
   selectRadialTool(tool: RadialTool): Promise<ControllerStatusDto>;
   dispatchGesture(trigger: string): Promise<ControllerStatusDto>;
   parseQrPairingUri(uri: string): Promise<ParsedPairingUriDto>;
@@ -32,6 +35,13 @@ export class TauriRemoteClientService implements IRemoteClientService {
 
   async setVolumeNavEnabled(enabled: boolean): Promise<ControllerStatusDto> {
     return this.invoke<ControllerStatusDto>("set_volume_nav_enabled", { enabled });
+  }
+
+  async setGestureBinding(
+    gesture: GestureKind,
+    command: ControlCommandName,
+  ): Promise<ControllerStatusDto> {
+    return this.invoke<ControllerStatusDto>("set_gesture_binding", { gesture, command });
   }
 
   async selectRadialTool(tool: RadialTool): Promise<ControllerStatusDto> {

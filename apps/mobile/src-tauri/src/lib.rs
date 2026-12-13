@@ -7,11 +7,13 @@ use std::sync::Mutex;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_volume_keys::init())
         .manage(Mutex::new(MobileControllerState::default()))
         .invoke_handler(tauri::generate_handler![
             commands::get_controller_status,
             commands::set_interaction_mode,
             commands::set_volume_nav_enabled,
+            commands::set_gesture_binding,
             commands::select_radial_tool,
             commands::classify_radial_fab,
             commands::dispatch_gesture_trigger,

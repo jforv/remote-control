@@ -7,6 +7,7 @@ members = [
     "crates/rc-presentation",
     "crates/rc-network",
     "crates/rc-overlay",
+    "crates/tauri-plugin-volume-keys",
     "apps/desktop/src-tauri",
     "apps/mobile/src-tauri",
 ]
@@ -32,6 +33,7 @@ sha2 = "0.11"
 rand_core = "0.10"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 blake3 = "1"
+enigo = "0.3"
 mdns-sd = "0.13"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 subtle = "2"

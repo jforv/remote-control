@@ -1,4 +1,9 @@
-import type { ControllerStatusDto, InteractionMode } from "@slidedeck/shared-types";
+import type {
+  ControlCommandName,
+  ControllerStatusDto,
+  GestureKind,
+  InteractionMode,
+} from "@slidedeck/shared-types";
 import type { IRemoteClientService } from "./RemoteClientService.js";
 
 export interface IGestureController {
@@ -6,6 +11,7 @@ export interface IGestureController {
   onSwipePrev(): Promise<ControllerStatusDto>;
   onTwoFingerBlank(): Promise<ControllerStatusDto>;
   setMode(mode: InteractionMode): Promise<ControllerStatusDto>;
+  setBinding(gesture: GestureKind, command: ControlCommandName): Promise<ControllerStatusDto>;
 }
 
 export class GestureControllerService implements IGestureController {
@@ -25,5 +31,9 @@ export class GestureControllerService implements IGestureController {
 
   setMode(mode: InteractionMode): Promise<ControllerStatusDto> {
     return this.client.setInteractionMode(mode);
+  }
+
+  setBinding(gesture: GestureKind, command: ControlCommandName): Promise<ControllerStatusDto> {
+    return this.client.setGestureBinding(gesture, command);
   }
 }

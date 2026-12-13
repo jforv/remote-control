@@ -1,13 +1,14 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use crate::state::MobileControllerState;
-use rc_algorithms::{GestureTrigger, MappedAction, RadialTool, VolumeButtonEvent};
+use rc_algorithms::{GestureKind, GestureTrigger, MappedAction, RadialTool, VolumeButtonEvent};
 use rc_crypto::parse_pairing_uri;
 use rc_network::DiscoveryBrowser;
-use rc_protocol::{ControlCommand, InteractionMode, OverlayMode};
+use rc_protocol::{BlankMode, ControlCommand, InteractionMode, OverlayMode};
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::State;
+use tauri_plugin_volume_keys::{HapticPattern, VolumeKeysExt};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -16,6 +17,8 @@ pub enum MobileAppError {
     LockPoisoned,
     #[error("unknown gesture trigger: {0}")]
     UnknownGesture(String),
+    #[error("unknown command: {0}")]
+    UnknownCommand(String),
     #[error("invalid pairing URI: {0}")]
     InvalidPairing(#[from] rc_crypto::CryptoError),
 }
@@ -31,21 +34,58 @@ impl Serialize for MobileAppError {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GestureBindingDto {
+    pub gesture: GestureKind,
+    pub command: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ControllerStatusDto {
     pub interaction_mode: InteractionMode,
     pub volume_nav_enabled: bool,
     pub active_tool: Option<RadialTool>,
     pub overlay_mode: OverlayMode,
     pub last_action_label: String,
+    pub gesture_bindings: Vec<GestureBindingDto>,
+}
+
+fn command_name(cmd: &ControlCommand) -> String {
+    match cmd {
+        ControlCommand::NextSlide => "NextSlide",
+        ControlCommand::PrevSlide => "PrevSlide",
+        ControlCommand::FirstSlide => "FirstSlide",
+        ControlCommand::LastSlide => "LastSlide",
+        ControlCommand::StartPresentation => "StartPresentation",
+        ControlCommand::EndPresentation => "EndPresentation",
+        ControlCommand::ToggleBlank(_) => "ToggleBlank",
+        ControlCommand::UndoAnnotation => "UndoAnnotation",
+        ControlCommand::ClearAnnotations => "ClearAnnotations",
+        ControlCommand::GoToSlide(_) => "GoToSlide",
+        ControlCommand::SetOverlayMode(_) => "SetOverlayMode",
+        ControlCommand::Ping(_) => "Ping",
+    }
+    .to_string()
 }
 
 fn snapshot(guard: &MobileControllerState) -> ControllerStatusDto {
+    let gesture_bindings = guard
+        .mapper
+        .all_bindings()
+        .into_iter()
+        .map(|(gesture, cmd)| GestureBindingDto {
+            gesture,
+            command: command_name(&cmd),
+        })
+        .collect();
+
     ControllerStatusDto {
         interaction_mode: guard.mapper.mode(),
         volume_nav_enabled: guard.volume_nav_enabled,
         active_tool: guard.active_tool,
         overlay_mode: guard.overlay_mode,
         last_action_label: guard.last_action_label.clone(),
+        gesture_bindings,
     }
 }
 
@@ -98,12 +138,14 @@ pub fn set_interaction_mode(
     let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
     guard.mapper.set_mode(mode);
     guard.last_action_label = format!("Mode: {mode:?}");
+    guard.persist_preferences();
     Ok(snapshot(&guard))
 }
 
 #[tauri::command]
 pub fn set_volume_nav_enabled(
     enabled: bool,
+    app: tauri::AppHandle,
     state: State<'_, Mutex<MobileControllerState>>,
 ) -> Result<ControllerStatusDto, MobileAppError> {
     let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
@@ -113,6 +155,34 @@ pub fn set_volume_nav_enabled(
     } else {
         "Volume Nav Paused".to_string()
     };
+    guard.persist_preferences();
+    let _ = app.volume_keys().set_intercept_enabled(enabled);
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn set_gesture_binding(
+    gesture: GestureKind,
+    command: String,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let parsed = match command.as_str() {
+        "NextSlide" => ControlCommand::NextSlide,
+        "PrevSlide" => ControlCommand::PrevSlide,
+        "FirstSlide" => ControlCommand::FirstSlide,
+        "LastSlide" => ControlCommand::LastSlide,
+        "StartPresentation" => ControlCommand::StartPresentation,
+        "EndPresentation" => ControlCommand::EndPresentation,
+        "ToggleBlank" => ControlCommand::ToggleBlank(BlankMode::Black),
+        "UndoAnnotation" => ControlCommand::UndoAnnotation,
+        "ClearAnnotations" => ControlCommand::ClearAnnotations,
+        _ => return Err(MobileAppError::UnknownCommand(command)),
+    };
+
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.mapper.set_gesture_binding(gesture, parsed);
+    guard.last_action_label = format!("Bound {gesture:?} -> {command}");
+    guard.persist_preferences();
     Ok(snapshot(&guard))
 }
 
@@ -213,6 +283,7 @@ pub fn get_discovered_hosts(
 #[tauri::command]
 pub fn dispatch_volume_event(
     event: VolumeButtonEvent,
+    app: tauri::AppHandle,
     state: State<'_, Mutex<MobileControllerState>>,
 ) -> Result<ControllerStatusDto, MobileAppError> {
     let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
@@ -220,6 +291,16 @@ pub fn dispatch_volume_event(
         let action = guard.volume_fsm.process(event);
         let mapped = guard.mapper.map_volume(action);
         apply_mapped_action(&mut guard, &mapped);
+
+        let haptic = match action {
+            rc_algorithms::VolumeAction::NextSlide => Some(HapticPattern::NextSlideTick),
+            rc_algorithms::VolumeAction::PrevSlide => Some(HapticPattern::PrevSlideDoubleTick),
+            rc_algorithms::VolumeAction::ToggleBlank => Some(HapticPattern::BlankHeavyPulse),
+            rc_algorithms::VolumeAction::None => None,
+        };
+        if let Some(pattern) = haptic {
+            let _ = app.volume_keys().trigger_haptic(pattern);
+        }
     }
     Ok(snapshot(&guard))
 }

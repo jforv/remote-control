@@ -1,4 +1,26 @@
-import type { InteractionMode, OverlayMode, RadialTool, SlideStateDto } from "./protocol.js";
+import type {
+  ControlCommandName,
+  InteractionMode,
+  OverlayMode,
+  RadialTool,
+  SlideStateDto,
+} from "./protocol.js";
+
+export type GestureKind =
+  | "SwipeLeft"
+  | "SwipeRight"
+  | "TwoFingerTap"
+  | "TwoFingerSwipeLeft"
+  | "TwoFingerSwipeDown"
+  | "ThreeFingerSwipeUp"
+  | "ThreeFingerSwipeDown";
+
+export interface GestureBindingDto {
+  gesture: GestureKind;
+  command: ControlCommandName;
+}
+
+export type HapticPattern = "NextSlideTick" | "PrevSlideDoubleTick" | "BlankHeavyPulse";
 
 export interface PairingBundleDto {
   hostName: string;
@@ -49,4 +71,5 @@ export interface ControllerStatusDto {
   activeTool: RadialTool | null;
   overlayMode: OverlayMode;
   lastActionLabel: string;
+  gestureBindings: GestureBindingDto[];
 }
