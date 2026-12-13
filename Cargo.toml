@@ -11,6 +11,7 @@ members = [
     "apps/desktop/src-tauri",
     "apps/mobile/src-tauri",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"

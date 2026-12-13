@@ -13,7 +13,7 @@ use serde::Serialize;
 use std::net::SocketAddr;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager, State};
-use tauri_plugin_volume_keys::{HapticPattern, VolumeKeysExt};
+use tauri_plugin_volume_keys::{FloatingBubbleState, HapticPattern, VolumeKeysExt};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -81,6 +81,8 @@ pub struct ControllerStatusDto {
     pub speaker_notes: String,
     pub current_preview_data_url: Option<String>,
     pub timer: PresentationTimerDto,
+    pub air_mouse_enabled: bool,
+    pub floating_bubble_active: bool,
 }
 
 fn command_name(cmd: &ControlCommand) -> String {
@@ -135,6 +137,8 @@ fn snapshot(guard: &MobileControllerState) -> ControllerStatusDto {
             elapsed_secs: guard.timer_elapsed_secs(),
             target_secs: guard.timer_target_secs,
         },
+        air_mouse_enabled: guard.air_mouse.is_enabled(),
+        floating_bubble_active: guard.floating_bubble_active,
     }
 }
 
@@ -169,7 +173,13 @@ fn apply_mapped_action(guard: &mut MobileControllerState, mapped: &MappedAction)
             };
         }
         MappedAction::ToggleAirMouse => {
-            guard.last_action_label = "Air-Mouse Toggled".to_string();
+            let next = !guard.air_mouse.is_enabled();
+            guard.air_mouse.set_enabled(next);
+            guard.last_action_label = if next {
+                "Air-Mouse Enabled".to_string()
+            } else {
+                "Air-Mouse Paused".to_string()
+            };
         }
     }
 }
@@ -501,4 +511,121 @@ pub fn set_timer_target(
     let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
     guard.timer_target_secs = target_secs.max(60);
     Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn set_air_mouse_enabled(
+    enabled: bool,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.air_mouse.set_enabled(enabled);
+    guard.last_action_label = if enabled {
+        "Air-Mouse Enabled".to_string()
+    } else {
+        "Air-Mouse Paused".to_string()
+    };
+    if !enabled {
+        let seq = guard.pointer_seq;
+        guard.pointer_seq += 1;
+        let timestamp_us = guard.pointer_origin.elapsed().as_micros() as u32;
+        if let Some(tx) = &guard.outbound_tx {
+            let _ = tx.try_send(MobileOutbound::Pointer(PointerDatagram {
+                seq,
+                timestamp_us,
+                x_norm: 0.5,
+                y_norm: 0.5,
+                mode: PointerMode::Hover,
+                pressure: 0,
+            }));
+        }
+    }
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+pub fn recenter_air_mouse(
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<ControllerStatusDto, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.air_mouse.recenter();
+    guard.last_action_label = "Air-Mouse Recentered".to_string();
+    let seq = guard.pointer_seq;
+    guard.pointer_seq += 1;
+    let timestamp_us = guard.pointer_origin.elapsed().as_micros() as u32;
+    if let Some(tx) = &guard.outbound_tx {
+        let _ = tx.try_send(MobileOutbound::Pointer(PointerDatagram {
+            seq,
+            timestamp_us,
+            x_norm: 0.5,
+            y_norm: 0.5,
+            mode: PointerMode::Laser,
+            pressure: 255,
+        }));
+    }
+    Ok(snapshot(&guard))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn process_imu_sample(
+    gx: f32,
+    gy: f32,
+    gz: f32,
+    ax: f32,
+    ay: f32,
+    az: f32,
+    dt_secs: f32,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<Option<(f32, f32)>, MobileAppError> {
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    let Some((x, y)) = guard
+        .air_mouse
+        .process_imu([gx, gy, gz], [ax, ay, az], dt_secs)
+    else {
+        return Ok(None);
+    };
+    let mode = if guard.active_tool == Some(RadialTool::Spotlight) {
+        guard.overlay_mode = OverlayMode::Spotlight;
+        PointerMode::Spotlight
+    } else {
+        guard.overlay_mode = OverlayMode::Laser;
+        PointerMode::Laser
+    };
+    let seq = guard.pointer_seq;
+    guard.pointer_seq += 1;
+    let timestamp_us = guard.pointer_origin.elapsed().as_micros() as u32;
+    if let Some(tx) = &guard.outbound_tx {
+        let _ = tx.try_send(MobileOutbound::Pointer(PointerDatagram {
+            seq,
+            timestamp_us,
+            x_norm: x,
+            y_norm: y,
+            mode,
+            pressure: 255,
+        }));
+    }
+    Ok(Some((x, y)))
+}
+
+#[tauri::command]
+pub fn set_floating_bubble_enabled(
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: State<'_, Mutex<MobileControllerState>>,
+) -> Result<FloatingBubbleState, MobileAppError> {
+    let bubble = app
+        .volume_keys()
+        .set_floating_bubble_enabled(enabled)
+        .unwrap_or_default();
+    let mut guard = state.lock().map_err(|_| MobileAppError::LockPoisoned)?;
+    guard.floating_bubble_active = bubble.active;
+    Ok(bubble)
+}
+
+#[tauri::command]
+pub fn get_floating_bubble_state(app: tauri::AppHandle) -> FloatingBubbleState {
+    app.volume_keys()
+        .floating_bubble_state()
+        .unwrap_or_default()
 }

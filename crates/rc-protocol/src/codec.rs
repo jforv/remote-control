@@ -111,4 +111,30 @@ mod tests {
             Err(ProtocolError::UnsupportedVersion(99))
         );
     }
+
+    #[test]
+    fn fuzz_smoke_arbitrary_bytes_never_panic() {
+        use crate::PointerDatagram;
+
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut buf = Vec::with_capacity(256);
+        for iter in 0..5_000usize {
+            buf.clear();
+            let len = iter % 257;
+            for _ in 0..len {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                buf.push((seed & 0xFF) as u8);
+            }
+            let _ = decode_control_envelope(&buf);
+            let _ = PointerDatagram::decode_fixed(&buf);
+        }
+
+        let oversized = vec![0xAAu8; 70_000];
+        assert!(matches!(
+            decode_control_envelope(&oversized),
+            Err(ProtocolError::FrameTooLarge { .. })
+        ));
+    }
 }

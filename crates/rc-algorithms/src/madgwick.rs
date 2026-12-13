@@ -140,6 +140,80 @@ impl MadgwickAhrs {
     }
 }
 
+/// Wrist-aimed Air-Mouse controller backed by `MadgwickAhrs`.
+#[derive(Debug, Clone)]
+pub struct AirMouseController {
+    ahrs: MadgwickAhrs,
+    x_norm: f32,
+    y_norm: f32,
+    sensitivity_x: f32,
+    sensitivity_y: f32,
+    dead_zone_rad: f32,
+    enabled: bool,
+}
+
+impl Default for AirMouseController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AirMouseController {
+    pub fn new() -> Self {
+        Self {
+            ahrs: MadgwickAhrs::default(),
+            x_norm: 0.5,
+            y_norm: 0.5,
+            sensitivity_x: 0.85,
+            sensitivity_y: 0.85,
+            dead_zone_rad: 0.0008,
+            enabled: false,
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if enabled {
+            self.recenter();
+        }
+    }
+
+    pub fn recenter(&mut self) {
+        self.x_norm = 0.5;
+        self.y_norm = 0.5;
+        self.ahrs = MadgwickAhrs::default();
+    }
+
+    pub fn position(&self) -> (f32, f32) {
+        (self.x_norm, self.y_norm)
+    }
+
+    /// Integrates 6-DOF IMU `(gyro rad/s, accel m/s^2, dt s)` into clamped normalized `[0, 1]` coordinates.
+    pub fn process_imu(&mut self, gyro: [f32; 3], accel: [f32; 3], dt: f32) -> Option<(f32, f32)> {
+        if !self.enabled {
+            return None;
+        }
+        let (dyaw, dpitch) = self.ahrs.update_imu(gyro, accel, dt);
+        let dx = if dyaw.abs() < self.dead_zone_rad {
+            0.0
+        } else {
+            -dyaw * self.sensitivity_x
+        };
+        let dy = if dpitch.abs() < self.dead_zone_rad {
+            0.0
+        } else {
+            -dpitch * self.sensitivity_y
+        };
+        self.x_norm = (self.x_norm + dx).clamp(0.0, 1.0);
+        self.y_norm = (self.y_norm + dy).clamp(0.0, 1.0);
+        Some((self.x_norm, self.y_norm))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +233,34 @@ mod tests {
             total_yaw > 0.8,
             "expected positive yaw integration, got {total_yaw}"
         );
+    }
+
+    #[test]
+    fn air_mouse_controller_tracks_recenter_and_deadzone() {
+        let mut ctrl = AirMouseController::new();
+        assert!(!ctrl.is_enabled());
+        assert!(ctrl
+            .process_imu([0.5, 0.0, 0.0], [0.0, 0.0, 9.81], 0.01)
+            .is_none());
+
+        ctrl.set_enabled(true);
+        assert_eq!(ctrl.position(), (0.5, 0.5));
+
+        // Stationary gyro below dead-zone keeps cursor centered
+        let p0 = ctrl
+            .process_imu([0.0, 0.0, 0.0], [0.0, 0.0, 9.81], 0.01)
+            .expect("enabled");
+        assert_eq!(p0, (0.5, 0.5));
+
+        // Sustained yaw rotation moves normalized x smoothly within [0, 1]
+        for _ in 0..40 {
+            ctrl.process_imu([0.0, 0.0, 1.0], [0.0, 0.0, 9.81], 0.01);
+        }
+        let (x, y) = ctrl.position();
+        assert!(x < 0.5 && (0.0..=1.0).contains(&x));
+        assert!((0.0..=1.0).contains(&y));
+
+        ctrl.recenter();
+        assert_eq!(ctrl.position(), (0.5, 0.5));
     }
 }

@@ -134,4 +134,31 @@ mod tests {
             Err(CryptoError::DecryptionFailed)
         );
     }
+
+    #[test]
+    fn fuzz_smoke_arbitrary_ciphertext_and_pairing_uri_never_panic() {
+        use crate::{parse_pairing_uri, ReplayWindow};
+
+        let host = ChaCha20Poly1305Cipher::from_shared_secret(&[7u8; 32], b"fuzz", Role::Host)
+            .expect("host");
+        let mut window = ReplayWindow::new();
+        let mut seed = 0xD1B5_4A32_D192_ED03u64;
+        let mut buf = Vec::with_capacity(256);
+
+        for iter in 0..5_000usize {
+            buf.clear();
+            let len = iter % 257;
+            for _ in 0..len {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                buf.push((seed & 0xFF) as u8);
+            }
+            let seq = seed;
+            let _ = host.open(seq, b"SD\x01\x01", &buf);
+            let _ = window.check_and_accept(seq);
+            let lossy = String::from_utf8_lossy(&buf);
+            let _ = parse_pairing_uri(&lossy);
+        }
+    }
 }

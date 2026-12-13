@@ -10,7 +10,7 @@ pub mod volume_fsm;
 
 pub use gesture_fsm::{GestureRecognizerFsm, GestureTrigger, TouchPhase, TouchSample};
 pub use gesture_mapper::{ControllerPreferences, GestureCommandMapper, GestureKind, MappedAction};
-pub use madgwick::MadgwickAhrs;
+pub use madgwick::{AirMouseController, MadgwickAhrs};
 pub use one_euro::{OneEuroFilter, OneEuroFilter2D};
 pub use radial_fab::{EdgeSnapSpring, RadialMenuClassifier, RadialTool};
 pub use rate_limiter::TokenBucket;

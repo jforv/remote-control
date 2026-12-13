@@ -15,6 +15,22 @@ pub struct VolumePluginConfig {
     pub intercept_enabled: bool,
 }
 
+/// Optional Android `SYSTEM_ALERT_WINDOW` floating FAB bubble configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FloatingBubbleConfig {
+    pub enabled: bool,
+}
+
+/// Runtime status of the optional floating FAB bubble service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FloatingBubbleState {
+    pub supported: bool,
+    pub permission_granted: bool,
+    pub active: bool,
+}
+
 impl Default for VolumePluginConfig {
     fn default() -> Self {
         Self {

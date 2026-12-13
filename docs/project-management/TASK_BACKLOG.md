@@ -48,7 +48,7 @@
   - *AC:* Revisiting a slide transmits 0 image bytes; speaker notes render in `< 50 ms`.
 
 ## Epic 6: Air-Mouse IMU, Hardening & Release
-- [ ] **Task 6.1:** Stream mobile gyroscope/accelerometer into `MadgwickAhrs` for wrist-aimed Air-Mouse laser mode.
-- [ ] **Task 6.2:** Optional Android `SYSTEM_ALERT_WINDOW` floating FAB bubble service.
-- [ ] **Task 6.3:** Fuzz `rc-protocol::decode` and `rc-crypto::open` with `cargo-fuzz` (zero panics on arbitrary bytes).
-- [ ] **Task 6.4:** Configure Apple Notarization, Windows Authenticode signing, TestFlight, and Google Play Internal tracks.
+- [x] **Task 6.1:** Stream mobile gyroscope/accelerometer into `MadgwickAhrs` for wrist-aimed Air-Mouse laser mode.
+- [x] **Task 6.2:** Optional Android `SYSTEM_ALERT_WINDOW` floating FAB bubble service.
+- [x] **Task 6.3:** Fuzz `rc-protocol::decode` and `rc-crypto::open` with `cargo-fuzz` (zero panics on arbitrary bytes).
+- [x] **Task 6.4:** Configure Apple Notarization, Windows Authenticode signing, TestFlight, and Google Play Internal tracks.
